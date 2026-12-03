@@ -919,7 +919,7 @@ page.getByRole('searchbox', { name: 'Search topics' });
 
 `<h1>` to `<h6>` rank headings in the page outline (`h1` = the page's main title). The browser turns `<hN>` into role `heading` with level N (DevTools: "Role: heading, Level: 1"). `getByRole('heading', { level: 1 })` matches the `h1` and never an `h3` ([level option](https://playwright.dev/docs/api/class-page#page-get-by-role-option-level)).
 
-We use `level: 1` with no name in `TopicLayout`, because all 10 topic pages share it and each has a different title. The spec checks which title: `await expect(topicLayout.heading).toHaveText('Space Exploration')`. A fixed name in the component would work for one topic only; on any other it would time out with "element not found" instead of "expected X, received Y".
+We use `level: 1` with no name in `TopicLayout`, because all 10 topic pages share it and each has a different title. The spec checks which title: `await expect(spaceExplorationPage.layout.heading).toHaveText('Space Exploration')`. A fixed name in the component would work for one topic only; on any other it would time out with "element not found" instead of "expected X, received Y".
 
 ### Filtering locators: `has` and `hasText`
 
@@ -995,9 +995,11 @@ Opening a topic shows `<div role="status">...Loading...</div>` for about 1.2 s, 
 ```ts
 await dashboardPage.openTopic('Space Exploration');
 
-await expect(topicLayout.loadingSpinner).toBeVisible(); // re-checks until it shows
-await expect(topicLayout.loadingSpinner).toBeHidden(); // re-checks until it's gone (or not in the page)
-await expect(topicLayout.heading).toHaveText('Space Exploration');
+await expect(spaceExplorationPage.layout.loadingSpinner).toBeVisible(); // re-checks until it shows
+await expect(spaceExplorationPage.layout.loadingSpinner).toBeHidden(); // re-checks until it's gone (or not in the page)
+await expect(spaceExplorationPage.layout.heading).toHaveText(
+  'Space Exploration',
+);
 ```
 
 - `toBeHidden` **is** the wait: it moves on the moment the loader goes, and fails after 5 s if it never does (a stuck loader is a bug the test should catch). ([toBeHidden](https://playwright.dev/docs/api/class-locatorassertions#locator-assertions-to-be-hidden))
@@ -1633,7 +1635,61 @@ await expect(card).toContainText(/\d+pts/); // a card's "🏆 20pts" badge
 - Escape dots, brackets and `?` in URLs and prices: ✘ `/dashboard.html?topic/` ✔ `/dashboard\.html\?topic/`.
 - The file filter on the command line is a RegExp too: ✘ `npx playwright test .\tests\specs\topics\...` (`\t` = tab, `\s` = space → "No tests found") ✔ forward slashes, or part of the name: `npx playwright test cryptography`.
 - Keep patterns short; a long clever pattern is hard to review. If you need one, a comment says what it matches.
+- The first and last `/` are the start and end of the RegExp, like quotes around a string. They are never escaped: ✘ `\/signin\.html\` ✔ `/signin\.html/`. Only a `/` **inside** the pattern needs `\/`: `/https:\/\/en\.wikipedia/`.
+- In URLs, the special characters you'll meet are `. / ? + ( )`. Check a URL for those five before using it in a RegExp.
 
 5. **When to use / not:** use when text has a fixed part and a changing part, or you need start/end anchors. Don't use when a plain string or `{ exact: true }` says the same thing.
 6. **C#:** `new Regex(@"^Remove ")`, `RegexOptions.IgnoreCase` = `i`. Same symbols for these basics. Watch out: in JS you write the pattern between slashes, not in a string, so no `@"..."` and no double escaping.
 7. **Docs:** [MDN: Regular expressions guide](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions), [Playwright: locate by text](https://playwright.dev/docs/locators#locate-by-text).
+
+## Space Exploration: tabs, keyboard and new tabs (Week 4 Day 1)
+
+The Space Exploration widget is a tab list (Overview, Fun Facts, Quiz, Resources). The left/right arrow keys switch tab, and the Resources links open in a new browser tab. Code: [walkthrough](walkthroughs.md#spaceexplorationpage). Rules: [architecture: Keyboard and ARIA state](../architecture.md#keyboard-and-aria-state).
+
+### Pressing keys: `locator.press` vs `page.keyboard.press`
+
+- **What:** both press a key once (push it down and release it), like a real keyboard. [PW]
+- **The only difference:** `locator.press(key)` first moves focus to that element, then presses. `page.keyboard.press(key)` does not move focus: the key goes to whatever already has focus.
+
+| Use                        | When                                                                           | Example in our app                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `locator.press(key)`       | The key must go to **one specific element**                                    | Press Enter in the search box: `searchInput.press('Enter')`                                         |
+| `page.keyboard.press(key)` | The key goes where **the user left focus**, and the test is about focus moving | Tabs: click Overview once, then `moveToNextTab()` / `moveToPreviousTab()` in `SpaceExplorationPage` |
+
+- **Rule of thumb:** ask "do I need to move focus first?" Yes: `locator.press`. No: `page.keyboard.press`.
+- **Gotcha:** `locator.press` on an element that can't take focus (our tab list is a `<div>`) silently leaves focus where it was. The test "works" by accident and breaks if that element later becomes focusable (e.g. a developer adds `tabindex`).
+- **Gotcha:** if nothing has focus (straight after `goto`), the key goes to the page body and nothing happens. That's why the test clicks Overview first.
+- **Interview line:** "locator.press focuses the element and then presses; page.keyboard.press presses on whatever is already focused. In a keyboard navigation test I click the first tab once, then use page.keyboard, because after that the app is responsible for moving focus, and that's what I'm testing."
+- Docs: [Locator.press](https://playwright.dev/docs/api/class-locator#locator-press), [Keyboard.press](https://playwright.dev/docs/api/class-keyboard#keyboard-press), [Keys and shortcuts](https://playwright.dev/docs/input#keys-and-shortcuts).
+
+### Assert every outcome: state checks vs accessibility scans
+
+- After an action, check everything it promises. Clicking a tab promises two things: its panel shows, and the tab is marked `aria-selected="true"` (what a screen reader announces). After an arrow key, focus also moves (`toBeFocused`). In `webapp/js/app.js`, showing the panel and setting `aria-selected` are separate lines, so either can break without the other: one check covers one line.
+- An accessibility scanner (axe, Week 10) only looks at the page as it is at that moment. It checks things like missing labels. It can't know which tab _should_ be selected after a click, and it never presses keys. So it doesn't replace these checks.
+- **When to write a keyboard test:** only where the app's own code handles keys (our tabs: the `keydown` listener in `app.js`). Links, buttons and form fields work with the keyboard without any app code; the browser does it, and the browser's developers (Google, Mozilla, Apple) test that. Misusing those elements (a clickable `<div>` instead of a `<button>`, a hidden focus outline) is what axe and a quick keyboard-only check catch (Week 10).
+- **Interview line:** "Keyboard support means a user can do everything without a mouse. On our Space Exploration page, for example, the arrow keys move between tabs. I test it the same way as any other feature: in a Playwright test I focus the tab, press the arrow key, and check that the next tab is selected and its panel shows. An automated scanner like axe can't do this, because it only looks at the page as it is. It checks things like missing labels, but it never presses keys or checks what happens afterwards. So I use both: axe for the general accessibility rules, and my own tests for how each feature behaves."
+
+### New tabs (popups)
+
+- **What:** a link with `target="_blank"` opens in a new browser tab. In Playwright a new tab is a separate `Page` object, so the test must catch it before it can check anything in it. Playwright calls a tab the page opens a "popup". [PW]
+- **How (listen → click → collect):**
+
+```ts
+const popupPromise = this.page.waitForEvent('popup'); // 1. listen: switch the listener on (no await: don't stop here)
+await this.wikipediaLink.click(); //                     2. click: the browser opens the tab, the listener catches it
+const popup = await popupPromise; //                     3. collect: wait until the listener has it, then take it
+```
+
+- **Why this order:** ✘ `await` the listener first: it waits for a tab that can't open yet (nothing has clicked), so it times out after 30 s. ✘ Click first, listen after: a fast tab can open before you're listening, and you miss it.
+- **The "boxes" (async/await):** an `async` method returns a promise straight away: an empty box with "a Page will go here" on it. `return popup` fills it. The caller's `await` waits for it to be filled and takes the Page out. Without `await` you only have the box (`Promise<Page>`), and `toHaveURL` can't use it. See [Promises, async and await](#promises-async-and-await).
+- **Where it lives:** the page-object method returns the tab (`openWikipedia(): Promise<Page>`); the spec checks it, because every `expect` lives in the spec.
+- **Alternative:** `const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()]);` does the same thing in one line; older style, harder to read.
+- **Interview line:** "A link that opens a new tab gives me a new Page. I start listening for the popup event before the click, then await it, so I can't miss the tab, and then I assert on the new page's URL."
+- Docs: [Handling popups](https://playwright.dev/docs/pages#handling-popups), [page.waitForEvent](https://playwright.dev/docs/api/class-page#page-wait-for-event).
+
+### External links: check the part your app controls
+
+- Once a link leaves our app, we don't control what happens next: the other site may redirect, add tracking text to the URL, or show a cookie banner. Our link opens `https://en.wikipedia.org/wiki/Space%20Exploration`; Wikipedia changes the address after it opens.
+- **How to find what our app sends, without reading its code:** hover the link (the address shows at the bottom left of the browser), or right-click → Inspect and read `href`. Click it and compare with the address bar: any difference comes from the other site.
+- Check only the stable part with a RegExp, not the full URL: ✘ `toHaveURL('https://en.wikipedia.org/wiki/Space_exploration')` (Wikipedia's rewrite, not ours) ✔ `toHaveURL(/https:\/\/en\.wikipedia\.org\/wiki\/Space/)`.
+- Later (Week 7, mocking): block or fake the request to the outside site, so the test doesn't need the internet.

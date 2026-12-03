@@ -20,6 +20,7 @@ Contents:
 - [Create account spec](#create-account-spec) (`tests/specs/create-account/create-account.spec.ts`) (Week 3 Day 1)
 - [CryptographyAndCodesPage](#cryptographyandcodespage) (`tests/pages/topics/CryptographyAndCodesPage.ts`) (Week 3 Day 3)
 - [TimeAndCalendarsPage](#timeandcalendarspage) (`tests/pages/topics/TimeAndCalendarsPage.ts`) (Week 3 Day 4)
+- [SpaceExplorationPage](#spaceexplorationpage) (`tests/pages/topics/SpaceExplorationPage.ts`, `tests/specs/topics/space-exploration.spec.ts`) (Week 4 Day 1)
 
 ---
 
@@ -620,17 +621,7 @@ export class TopicLayout {
 
 ### Fixture
 
-```ts
-import { TopicLayout } from '../components/TopicLayout';
-...
-  topicLayout: TopicLayout;
-...
-  topicLayout: async ({ page }, use) => {
-    await use(new TopicLayout(page));
-  },
-```
-
-The same three additions every page object has (import, a line in the `Fixtures` type, a fixture). No topic page object exists yet to hold TopicLayout, so tests ask for it directly: `async ({ dashboardPage, topicLayout })`. Both get the same tab, so after `openTopic` clicks a card, `topicLayout` looks at the topic page that opened. It may go once topic page objects hold `layout`.
+The `topicLayout` fixture was removed in Week 4 Day 1: the dashboard loader test now uses `spaceExplorationPage.layout`. Topic page objects hold `TopicLayout` as `layout`; it has no fixture of its own.
 
 ### The three tests
 
@@ -1073,3 +1064,71 @@ this.supplyPills = this.layout.widget
 
 - Test 1: `chooseTransport('🚀 Rocket Ship')`, `launchExpedition()`, then the report heading `toBeVisible()`. Without a transport the app shows an error toast and no report, so the report also proves the select worked.
 - Test 2: counter "Selected: 0 of 3"; `pickSupplies(['Research Books', 'Telescope'])`; counter "Selected: 2 of 3" and 2 pills; `removeSupply('Telescope')`; 1 pill and "Selected: 1 of 3". The counter catches a bug the pill count can't: a pill removed but its checkbox still ticked.
+
+## SpaceExplorationPage
+
+**File:** `tests/pages/topics/SpaceExplorationPage.ts` (Week 4 Day 1). Spec: `tests/specs/topics/space-exploration.spec.ts`.
+
+**What it does:** the Space Exploration topic. Its widget is a tab list (Overview, Fun Facts, Quiz, Resources): clicking a tab shows its panel, and the left/right arrow keys switch tab. The Resources tab has links that open in a new browser tab. Why we test it this way: [concepts: Space Exploration](concepts.md#space-exploration-tabs-keyboard-and-new-tabs-week-4-day-1).
+
+### Properties
+
+```ts
+this.spaceExplorationTabs = this.layout.widget.getByRole('tablist', {
+  name: 'Space Exploration tabs',
+});
+this.funFactsTab = this.spaceExplorationTabs.getByRole('tab', {
+  name: 'Fun Facts',
+});
+this.overviewTab = this.spaceExplorationTabs.getByRole('tab', {
+  name: 'Overview',
+});
+this.funFactsTabPanel = this.layout.widget.getByRole('tabpanel', {
+  name: 'Fun Facts',
+});
+this.overviewTabPanel = this.layout.widget.getByRole('tabpanel', {
+  name: 'Overview',
+});
+this.wikipediaLink = this.layout.widget.getByRole('link', {
+  name: 'Wikipedia: Space Exploration',
+});
+```
+
+- `tablist` [PW]: the box that holds the tabs, `<div role="tablist" aria-label="Space Exploration tabs">`. ✘ `getByRole('tab', { name: 'Space Exploration tabs' })`: that name belongs to the list, not a tab, so it times out.
+- `tab` [PW]: each tab is `<button role="tab">`, named by its text ("🤯 Fun Facts"). `{ name: 'Fun Facts' }` matches part of the name, so the emoji isn't needed.
+- `tabpanel` [PW]: the content area of a tab. It has no text name of its own: `aria-labelledby` points at its tab, so the panel's name is the tab's name. Hidden panels aren't found by `getByRole`, so `toBeVisible()` on a panel proves it's the one showing.
+- Only the tabs and panels the tests use have properties (Overview, Fun Facts). Quiz and Resources are opened through `openTab(name)`.
+
+### Methods
+
+```ts
+  async openTab(tabName: string): Promise<void> {
+    await this.spaceExplorationTabs.getByRole('tab', { name: tabName }).click();
+  }
+
+  /** Keys go to whichever tab has focus, as on a real keyboard, so no locator. */
+  async moveToNextTab(): Promise<void> {
+    await this.page.keyboard.press('ArrowRight');
+  }
+
+  async moveToPreviousTab(): Promise<void> {
+    await this.page.keyboard.press('ArrowLeft');
+  }
+
+  async openWikipedia(): Promise<Page> {
+    const popupPromise = this.page.waitForEvent('popup');
+    await this.wikipediaLink.click();
+    const popup = await popupPromise;
+    return popup;
+  }
+```
+
+- `openTab(tabName)` [OURS]: one method that takes the tab's name, instead of four near-identical methods. The locator is built inside the method because the name comes from the test. Weakness: any text compiles, and a typo only fails when the test runs (a union type of the 4 names would catch it at typecheck; on the Later list).
+- `moveToNextTab()` / `moveToPreviousTab()` [OURS]: `this.page.keyboard` [PW] is the tab's keyboard. `press('ArrowRight')` presses the key once, on whatever has focus, the way a user does. They take no parameter, so the wrong key can't be passed. ✘ `this.spaceExplorationTabs.press(key)`: `locator.press` first tries to focus the tab list (a `<div>` can't take focus), so it only worked by accident.
+- `openWikipedia(): Promise<Page>` [OURS]: listen → click → collect. `waitForEvent('popup')` [PW] switches a listener on (no `await`), the click opens the new tab, `await popupPromise` takes it. It returns the new tab (a `Page`) so the spec can check it; `Promise<Page>` because the method is `async`.
+
+### The spec, in short
+
+- Test 1: `openTab('Fun Facts')`, then the tab has `aria-selected="true"` (what a screen reader announces) and its panel is visible.
+- Test 2: click Overview (to give it focus), `moveToNextTab()`: Fun Facts panel visible, selected, focused. `moveToPreviousTab()`: the same three checks on Overview. Focus matters: the second key only goes to the right tab if the app moved focus.
+- Test 3: `openTab('Resources')`, `const wikipediaTab = await openWikipedia()`, then `toHaveURL(/https:\/\/en\.wikipedia\.org\/wiki\/Space/)`: only the part our link controls, because Wikipedia rewrites the rest.

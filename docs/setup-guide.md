@@ -1163,6 +1163,36 @@ npm run typecheck                                 # 3. tsc: no output = no type 
 npm test                                          # 4. 22 passed (1 setup + 21 tests)
 ```
 
+## Step 20. Space Exploration: tabs, keyboard and new tabs (Week 4 Day 1)
+
+**Where:** VS Code terminal, repo root `PS C:\git-personal\playwright-typescript-playground>`.
+
+```powershell
+git switch main                          # go to the main branch
+git pull                                 # bring down the latest main from GitHub
+git switch -c feat/space-exploration     # create the branch AND switch to it
+```
+
+No new packages.
+
+| File                                           | What it is                                                              |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `tests/pages/topics/SpaceExplorationPage.ts`   | tabs (click and arrow keys) and the Wikipedia link that opens a new tab |
+| `tests/specs/topics/space-exploration.spec.ts` | 3 tests: click a tab, arrow keys, new tab                               |
+| `tests/fixtures/index.ts`                      | adds `spaceExplorationPage`; removes the `topicLayout` fixture          |
+| `tests/specs/dashboard/dashboard.spec.ts`      | the loader test uses `spaceExplorationPage.layout`                      |
+
+Rules: `docs/architecture.md`, "Keyboard and ARIA state", "Page objects", "Checking the URL".
+
+**Check (fastest first):**
+
+```powershell
+npm run format:check                              # 1. Prettier: "All matched files use Prettier code style!"
+npm run lint                                      # 2. ESLint: no output = no problems
+npm run typecheck                                 # 3. tsc: no output = no type errors
+npm test                                          # 4. 25 passed (1 setup + 24 tests)
+```
+
 ## Run, debug and report commands
 
 **Where:** VS Code terminal, in the repo root.
@@ -1367,3 +1397,4 @@ git log --oneline
 | `npm run lint` fails on an unused import like `import { th } from '@faker-js/faker';` you never wrote                                                                                           | VS Code auto-import: typing `th` or `de` and pressing Enter/Tab on the suggestion imports faker's Thai or German locale                                                                                               | Delete the line. When the suggestion list pops up for a word you're still typing, press **Esc**. (Week 3 Day 3)                                                                                                                                                                                                                                                                                                                    |
 | `expect(locator).toHaveValue` fails with `Not an input element`                                                                                                                                 | `toHaveValue` only works on `input`, `textarea` and `select`; the element shows text (e.g. an `<output>`)                                                                                                             | Use `toHaveText(...)` for text an element shows. (Week 3 Day 4)                                                                                                                                                                                                                                                                                                                                                                    |
 | `Error: No tests found.` when running one file by its path in PowerShell                                                                                                                        | Tab-complete gave backslashes (`.\tests\specs\...`); Playwright reads the path as a RegExp, so `\t` and `\s` become tab and space                                                                                     | Use forward slashes (`tests/specs/topics/cryptography-and-codes.spec.ts`) or part of the file name (`npx playwright test cryptography`). (Week 3 Day 5)                                                                                                                                                                                                                                                                            |
+| `npm warn Unknown cli config "--trace"` when running `npm test --trace=on`; the tests run without a trace                                                                                       | npm reads every flag after `npm test` itself; it doesn't know `--trace`, so Playwright never gets it                                                                                                                  | Put `--` before Playwright's flags: `npm test -- --trace on`. Check: the output shows `> playwright test --trace on`. Or call Playwright directly: `npx playwright test --trace on`. (Week 4 Day 1)                                                                                                                                                                                                                                |

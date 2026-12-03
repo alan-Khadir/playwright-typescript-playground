@@ -68,17 +68,19 @@ test.describe('Dashboard, signed in', { tag: '@regression' }, () => {
   test(
     'opening a topic shows a loader, then the topic',
     { tag: '@smoke' },
-    async ({ dashboardPage, topicLayout }) => {
+    async ({ dashboardPage, spaceExplorationPage }) => {
       await dashboardPage.goto();
 
       await dashboardPage.openTopic('Space Exploration');
 
       // No fixed waits: each assertion re-checks until true (5 s limit). toBeHidden
       // moves on as soon as the 1.2 s loader goes, and fails if it never does.
-      await expect(topicLayout.loadingSpinner).toBeVisible();
-      await expect(topicLayout.loadingSpinner).toBeHidden();
+      await expect(spaceExplorationPage.layout.loadingSpinner).toBeVisible();
+      await expect(spaceExplorationPage.layout.loadingSpinner).toBeHidden();
       // The title proves we landed on the topic we clicked.
-      await expect(topicLayout.heading).toHaveText('Space Exploration');
+      await expect(spaceExplorationPage.layout.heading).toHaveText(
+        'Space Exploration',
+      );
     },
   );
 });
