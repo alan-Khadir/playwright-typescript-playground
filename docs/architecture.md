@@ -36,11 +36,11 @@ tests/
   pages/              one page object per screen: locators and actions, no expect
     SignInPage.ts  HomePage.ts  DashboardPage.ts  CreateAccountPage.ts  TaskBoardPage.ts
     topics/           one page object per topic page, each with `readonly layout: TopicLayout`
-      CryptographyAndCodesPage.ts  VolcanicWorldsPage.ts  TimeAndCalendarsPage.ts
+      CryptographyAndCodesPage.ts  VolcanicWorldsPage.ts  TimeAndCalendarsPage.ts  SpaceExplorationPage.ts
   test-data/          files tests upload (sample-image.png); shared data once 2+ specs need it
 ```
 
-A page object is created the first time a test touches that screen, with only what that test uses (e.g. `CreateAccountPage` had just `heading` until Week 3 Day 1). A component (`tests/components/`) is a part that appears on 2+ screens. `NavBar` was added in Week 2 Day 1: the Main navigation is on every page, and the plan asks for it then. Today only `HomePage` includes it; other page objects add `readonly navBar` when a test of theirs needs the nav. `TopicLayout` (Week 2 Day 3) is the layout shared by the 10 topic pages; topic page objects (`tests/pages/topics/`, from Week 3 Day 3) hold it as `readonly layout: TopicLayout` and find their parts inside `layout.widget`. Its own fixture stays only for the dashboard loader test until a `SpaceExplorationPage` exists. `Toast` (Week 3 Day 1) is the pop-up message; `CreateAccountPage` holds it as `readonly toast`, and other page objects add it when a test of theirs checks a toast.
+A page object is created the first time a test touches that screen, with only what that test uses (e.g. `CreateAccountPage` had just `heading` until Week 3 Day 1). A component (`tests/components/`) is a part that appears on 2+ screens. `NavBar` was added in Week 2 Day 1: the Main navigation is on every page, and the plan asks for it then. Today only `HomePage` includes it; other page objects add `readonly navBar` when a test of theirs needs the nav. `TopicLayout` (Week 2 Day 3) is the layout shared by the 10 topic pages; topic page objects (`tests/pages/topics/`, from Week 3 Day 3) hold it as `readonly layout: TopicLayout` and find their parts inside `layout.widget`. `Toast` (Week 3 Day 1) is the pop-up message; `CreateAccountPage` holds it as `readonly toast`, and other page objects add it when a test of theirs checks a toast.
 
 ## Adding a test
 
@@ -139,9 +139,11 @@ Source: [toBeHidden](https://playwright.dev/docs/api/class-locatorassertions#loc
 // ✘ Wrong: always 1.2 s, even when the app is faster; fails when it's slower.
 await page.waitForTimeout(1200);
 // ✔ Right: each line re-checks until true (5 s limit).
-await expect(topicLayout.loadingSpinner).toBeVisible();
-await expect(topicLayout.loadingSpinner).toBeHidden();
-await expect(topicLayout.heading).toHaveText('Space Exploration');
+await expect(spaceExplorationPage.layout.loadingSpinner).toBeVisible();
+await expect(spaceExplorationPage.layout.loadingSpinner).toBeHidden();
+await expect(spaceExplorationPage.layout.heading).toHaveText(
+  'Space Exploration',
+);
 ```
 
 A list: check exact items with `toHaveText([...])` (exact count, order and text). `toContainText([...])` allows extra elements, so it can't prove a filter worked. Details: [concepts: Checking a list](learning/concepts.md#checking-a-list-tohavetext-vs-tocontaintext).
@@ -164,6 +166,7 @@ Source: [toHaveURL](https://playwright.dev/docs/api/class-pageassertions#page-as
 - Use the path only. A string is joined to `baseURL` (`http://localhost:3000` in `playwright.config.ts`), so `'/html/dashboard.html'` means `http://localhost:3000/html/dashboard.html`.
 - A string must match the **whole** URL, including any `?query`. Use a regular expression only when part of the URL changes from run to run (e.g. an id).
 - The URL alone isn't proof: a blank or broken page can have the right address. Follow it with a check the user would see, e.g. the page heading.
+- A link to another site: match only the part our link controls, with a RegExp (`/en\.wikipedia\.org\/wiki\/Space/`). The other site may redirect or add to the URL.
 
 ```ts
 // ✘ Wrong: page.url() reads the address ONCE (a plain string). No retry: fails if the redirect is slow.
@@ -185,6 +188,12 @@ Use the action made for the element. Source: [Actions](https://playwright.dev/do
 | Checkbox, radio | `check()` / `uncheck()` (safe to repeat) | `click()` (toggles, so a second call undoes it) |
 | Dropdown        | `selectOption('value')`                  | clicking the options                            |
 | File upload     | `setInputFiles('path')`                  | the operating system's file dialog              |
+
+### Keyboard and ARIA state
+
+- Write a keyboard test where the app's own code handles keys (our tabs: the `keydown` listener in `webapp/js/app.js` for ArrowLeft/ArrowRight). Not for native links, buttons and fields: the browser gives them keys, and the browser's developers test that.
+- Press keys the way a user does: click once to give focus, then `page.keyboard.press()`, so the app (not the test) moves focus. `locator.press()` moves focus first. Why: [concepts: Pressing keys](learning/concepts.md#pressing-keys-locatorpress-vs-pagekeyboardpress).
+- After each action, check every outcome: what's visible (the panel), the ARIA state (`aria-selected`) and, for keyboard, focus (`toBeFocused`). An accessibility scan can't check state after an action. Why: [concepts: Assert every outcome](learning/concepts.md#assert-every-outcome-state-checks-vs-accessibility-scans).
 
 ### Await everything
 
@@ -241,6 +250,19 @@ async signIn(email: string, password: string): Promise<void> {}
   ```
   The page object builds the component itself (not passed in as a constructor input), so the fixture stays `new HomePage(page)`.
 - No wrappers around Playwright's own API: no GENERIC helpers such as `clickElement(locator)` or custom wait, retry or log functions. A page-specific user action like `openSignIn()` is not a wrapper.
+- When a click opens a **new browser tab**, the page-object method gives that tab back to the spec, so the spec can check it (every `expect` lives in the spec):
+
+  ```ts
+  // page object: returns the new tab
+  async openWikipedia(): Promise<Page> { ... }
+
+  // spec: keeps it and checks it
+  const wikipediaTab = await spaceExplorationPage.openWikipedia();
+  await expect(wikipediaTab).toHaveURL(/en\.wikipedia\.org\/wiki\/Space/);
+  ```
+
+  How to catch the new tab: [concepts: New tabs (popups)](learning/concepts.md#new-tabs-popups).
+
 - At most three hops from a test to a locator: spec → page object (→ component) → Playwright, e.g. `homePage.navBar.darkModeButton`.
 
 How a spec checks something the page object finds: a `readonly` Locator property on the page object, and a web-first assertion in the spec (`await expect(signInPage.errorMessage).toBeVisible()`). Not a method that returns the text (no retry), not an `expect` inside the page object (hides the check). The 4 options compared: [concepts](learning/concepts.md#how-a-spec-checks-something-that-a-page-object-finds-4-options-week-1-day-4).

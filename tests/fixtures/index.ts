@@ -8,10 +8,10 @@ import { SignInPage } from '../pages/SignInPage';
 import { TaskBoardPage } from '../pages/TaskBoardPage';
 import { CreateAccountPage } from '../pages/CreateAccountPage';
 import { DashboardPage } from '../pages/DashboardPage';
-import { TopicLayout } from '../components/TopicLayout';
 import { CryptographyAndCodesPage } from '../pages/topics/CryptographyAndCodesPage';
 import { VolcanicWorldsPage } from '../pages/topics/VolcanicWorldsPage';
 import { TimeAndCalendarsPage } from '../pages/topics/TimeAndCalendarsPage';
+import { SpaceExplorationPage } from '../pages/topics/SpaceExplorationPage';
 
 /** Every fixture a test can ask for, and the object it holds. */
 type Fixtures = {
@@ -20,10 +20,10 @@ type Fixtures = {
   taskBoardPage: TaskBoardPage;
   createAccountPage: CreateAccountPage;
   dashboardPage: DashboardPage;
-  topicLayout: TopicLayout;
   cryptographyAndCodesPage: CryptographyAndCodesPage;
   volcanicWorldsPage: VolcanicWorldsPage;
   timeAndCalendarsPage: TimeAndCalendarsPage;
+  spaceExplorationPage: SpaceExplorationPage;
 };
 
 export const test = base.extend<Fixtures>({
@@ -43,11 +43,6 @@ export const test = base.extend<Fixtures>({
   dashboardPage: async ({ page }, use) => {
     await use(new DashboardPage(page));
   },
-  // A component, not a page. Topic page objects hold it as `layout`; this fixture stays
-  // for the dashboard loader test until a SpaceExplorationPage exists (Week 4).
-  topicLayout: async ({ page }, use) => {
-    await use(new TopicLayout(page));
-  },
   cryptographyAndCodesPage: async ({ page }, use) => {
     await use(new CryptographyAndCodesPage(page));
   },
@@ -56,6 +51,9 @@ export const test = base.extend<Fixtures>({
   },
   timeAndCalendarsPage: async ({ page }, use) => {
     await use(new TimeAndCalendarsPage(page));
+  },
+  spaceExplorationPage: async ({ page }, use) => {
+    await use(new SpaceExplorationPage(page));
   },
 });
 
