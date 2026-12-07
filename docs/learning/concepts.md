@@ -1693,3 +1693,87 @@ const popup = await popupPromise; //                     3. collect: wait until 
 - **How to find what our app sends, without reading its code:** hover the link (the address shows at the bottom left of the browser), or right-click → Inspect and read `href`. Click it and compare with the address bar: any difference comes from the other site.
 - Check only the stable part with a RegExp, not the full URL: ✘ `toHaveURL('https://en.wikipedia.org/wiki/Space_exploration')` (Wikipedia's rewrite, not ours) ✔ `toHaveURL(/https:\/\/en\.wikipedia\.org\/wiki\/Space/)`.
 - Later (Week 7, mocking): block or fake the request to the outside site, so the test doesn't need the internet.
+
+## Human Body Wonders: memory cards and the win dialog (Week 4 Day 2)
+
+The Human Body Wonders widget is a memory game: 8 face-down cards hold 4 pairs of facts, shuffled on each load. Two cards that don't match turn back after 1 second. Finding all 4 pairs opens a win box. Code: [walkthrough](walkthroughs.md#humanbodywonderspage). Rules: [architecture: Locators](../architecture.md#locators).
+
+### No role on a clickable element: CSS class plus an Issue
+
+- **The problem:** each card is a plain `<div>` that runs code on click. It has no role, no label and no test id, so no `getBy...` method can find it. A bare `locator('div')` would match every box on the page.
+- **What we do:** find the cards by their class, `locator('.memory-card')`, inside `layout.widget`. That is the nearest thing to a user-facing locator here.
+- **Why it's also a bug:** a keyboard user can't reach a `<div>` with the Tab key, and Enter does nothing, so they can't play. A screen reader reads it as plain text, not as something to click. A `<button>` with a label fixes both, and then `getByRole('button', { name: ... })` works.
+- **What a real team does:** use the class for now, raise a GitHub Issue (bug label) asking for buttons with labels, and switch the locator when it's fixed. The comment above `memoryCards` points to the Issue.
+- **Don't add a parent you don't need:** ✘ `widget` → `.memory-grid` → `.memory-card` ✔ `widget` → `.memory-card`. The grid step finds the same 8 cards. It only adds one more class name that can break the test.
+- **Interview line:** "When an element has no role or label, I use the most stable CSS I can, scoped to its section, and I raise it as an accessibility bug. If a test can't find a control by role, a screen-reader user often can't either. The fix in the app gives better accessibility and better tests at the same time."
+
+### Click one element, read another
+
+- When a card is face down, its front covers its back. Playwright clicks like a user, so a click on `.card-back` waits and then times out: "`<div class="card-front">` intercepts pointer events".
+- ✘ click and read `.card-back` ✔ click the card, read `.card-back` inside that card:
+
+```ts
+const firstCard = this.memoryCards.first();
+await firstCard.click();
+const firstCardText = await firstCard.locator('.card-back').innerText();
+```
+
+- ✘ `firstCard.innerText()`: reads the front and the back (`❓ 🧬`, a line break, then the fact), so the text matched no other card.
+- `innerText()` [PW] always gives a `string`. `textContent()` gives `string | null`, so TypeScript makes you handle the `null` first.
+- **Read text to act, `expect` to check:** read text in a page object only when you need it to do something (here: find a different card). To check text, use `await expect(locator).toHaveText(...)`, which retries. ✘ `expect(await locator.innerText()).toBe(...)` reads once, with no retry.
+
+### Check every moment: turned over, then turned back
+
+- The only sign that a card is face up is the class `flipped`. ✔ `toContainClass('flipped')` (one class in the list) ✘ `toHaveClass('flipped')` (a string must match the whole list, `memory-card flipped`).
+- Test 1 checks two moments: flipped straight after the clicks, then not flipped. No wait for the 1-second timer: web-first assertions retry for up to 5 seconds.
+- Keep the "flipped" check. Without it, if the clicks did nothing, "not flipped" would pass at once.
+- A locator is a description, not a snapshot. Playwright finds the card again at every check, so the same locator works for both moments.
+- `click()` finishes when the click has happened. It doesn't wait for the app's timer, so the cards are still face up when the method returns. Limit: the "flipped" check has about 1 second to pass.
+
+### `toBeHidden` passes when nothing is found
+
+- `toBeHidden()` passes if the element is hidden **or** if the locator finds nothing. On its own it can't tell "dialog closed" from "wrong locator".
+- ✔ Check `toBeVisible()` first (proves the locator finds the dialog), then `toBeHidden()` after Close.
+- `getByRole` skips hidden elements, and a closed `<dialog>` is hidden. So a check on its heading also proves it's open, but only as a side effect. A check on the dialog itself says it plainly.
+
+### A `<dialog>` element vs browser dialogs
+
+- Our win box is a `<dialog>` element in the page (`showModal()`). Find and check it like any other element: `getByRole('dialog')`.
+- Browser dialogs (`alert()`, `confirm()`, `prompt()`) are not in the page. Playwright closes them straight away (dismiss) unless the test handles them with `page.once('dialog', ...)` (Week 4 Day 3).
+- Docs: [Dialogs](https://playwright.dev/docs/dialogs)
+
+### Variable, property, parameter, argument
+
+- **Variable** [JS]: a name made with `const` or `let`. Inside a method it's local: it only exists there (`const firstCard = ...`).
+- **Property** [JS]: a name that belongs to an object or class, reached with a dot: `this.memoryCards`, `humanBodyWondersPage.winDialog`.
+- **Parameter**: the name in a method's brackets, `goto(name: string)`. **Argument**: the real value passed in a call, `goto('Human Body Wonders')`.
+
+### Object types and returning an object
+
+1. **Kind:** an object type, written `{ name: Type; ... }`.
+2. **From:** TypeScript only, removed when the code runs.
+3. **Does:** describes an object: which properties it has and the type of each.
+4. **Use:** `clickTwoMismatchedCards(): Promise<{ firstCard: Locator; secondCard: Locator }>`. `Promise<...>` because the method is `async`; inside is the object. The method returns it with the shorthand `return { firstCard, secondCard };`, which means `{ firstCard: firstCard, secondCard: secondCard }` (property name, then the variable).
+5. **Gotchas:** TypeScript checks the returned object against the type. ✘ `return { firstCard };` → `npm run typecheck` reports `Property 'secondCard' is missing...`.
+6. Docs: [TypeScript: object types](https://www.typescriptlang.org/docs/handbook/2/objects.html)
+
+### Destructuring
+
+1. **Kind:** a way to write `const` (JavaScript).
+2. **Does:** takes properties out of an object into variables with the same names, in one line.
+3. **Use:** `const { firstCard, secondCard } = await humanBodyWondersPage.clickTwoMismatchedCards();`
+4. **Gotchas:** ✘ without `await` you destructure the promise: `npm run typecheck` reports `Property 'firstCard' does not exist on type 'Promise<...>'`. ✘ a wrong name (`{ first }`): typecheck reports `Property 'first' does not exist...`, and ESLint adds a knock-on error, `Unsafe call of a type that could not be resolved`. Fix the first typecheck error; the ESLint one goes with it.
+5. Docs: [MDN: destructuring](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Destructuring)
+
+### Rest parameters vs spread
+
+- **Rest parameter** [JS]: `...` in a method's brackets **gathers** separate arguments into one array. `clickMatchingPairCards(...pairTexts: string[])` can be called as `clickMatchingPairCards('23 watts', 'one trillion')`.
+- **Spread** [JS]: `...` in a call **unpacks** an array into separate arguments: `clickMatchingPairCards(...pairTexts)`. Same `...`, opposite job. Spread for objects: [Spread `...`](#spread-).
+- Trade-off: our spec spreads an array that the method gathers straight back. A plain `pairTexts: string[]` parameter does the same with less. Rest is worth it only for calls with loose values.
+- Docs: [MDN: rest parameters](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/rest_parameters)
+
+### When to write a type
+
+- **Variable with a value:** optional. TypeScript works it out (`const pairTexts = ['...']` is `string[]`; hover the name in VS Code to see it).
+- **Parameter:** always. There's no value yet, so TypeScript can't guess. ✘ `clickMatchingPairCards(...pairTexts)` → the parameter becomes `any`; `npm run lint` reports `Unsafe assignment of an 'any' value` and `npm run typecheck` reports that it implicitly has an `any[]` type.
+- **Return type of a method:** we always write it (`Promise<void>`), so the method's promise is clear at a glance.

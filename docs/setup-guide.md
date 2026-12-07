@@ -1193,6 +1193,35 @@ npm run typecheck                                 # 3. tsc: no output = no type 
 npm test                                          # 4. 25 passed (1 setup + 24 tests)
 ```
 
+## Step 21. Human Body Wonders: memory game and win dialog (Week 4 Day 2)
+
+**Where:** VS Code terminal, repo root `PS C:\git-personal\playwright-typescript-playground>`.
+
+```powershell
+git switch main                          # go to the main branch
+git pull                                 # bring down the latest main from GitHub
+git switch -c feat/human-body-wonders    # create the branch AND switch to it
+```
+
+No new packages.
+
+| File                                            | What it is                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| `tests/pages/topics/HumanBodyWondersPage.ts`    | the memory cards (by CSS class), two click methods, the win dialog |
+| `tests/specs/topics/human-body-wonders.spec.ts` | 2 tests: wrong pair turns back, all pairs open the win dialog      |
+| `tests/fixtures/index.ts`                       | adds `humanBodyWondersPage`                                        |
+
+Rules: `docs/architecture.md`, "Locators", "Page objects".
+
+**Check (fastest first):**
+
+```powershell
+npm run format:check                              # 1. Prettier: "All matched files use Prettier code style!"
+npm run lint                                      # 2. ESLint: no output = no problems
+npm run typecheck                                 # 3. tsc: no output = no type errors
+npm test                                          # 4. 27 passed (1 setup + 26 tests)
+```
+
 ## Run, debug and report commands
 
 **Where:** VS Code terminal, in the repo root.
