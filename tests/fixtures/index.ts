@@ -12,6 +12,7 @@ import { CryptographyAndCodesPage } from '../pages/topics/CryptographyAndCodesPa
 import { VolcanicWorldsPage } from '../pages/topics/VolcanicWorldsPage';
 import { TimeAndCalendarsPage } from '../pages/topics/TimeAndCalendarsPage';
 import { SpaceExplorationPage } from '../pages/topics/SpaceExplorationPage';
+import { HumanBodyWondersPage } from '../pages/topics/HumanBodyWondersPage';
 
 /** Every fixture a test can ask for, and the object it holds. */
 type Fixtures = {
@@ -24,6 +25,7 @@ type Fixtures = {
   volcanicWorldsPage: VolcanicWorldsPage;
   timeAndCalendarsPage: TimeAndCalendarsPage;
   spaceExplorationPage: SpaceExplorationPage;
+  humanBodyWondersPage: HumanBodyWondersPage;
 };
 
 export const test = base.extend<Fixtures>({
@@ -54,6 +56,9 @@ export const test = base.extend<Fixtures>({
   },
   spaceExplorationPage: async ({ page }, use) => {
     await use(new SpaceExplorationPage(page));
+  },
+  humanBodyWondersPage: async ({ page }, use) => {
+    await use(new HumanBodyWondersPage(page));
   },
 });
 

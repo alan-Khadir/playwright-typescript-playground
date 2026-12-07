@@ -1132,3 +1132,67 @@ this.wikipediaLink = this.layout.widget.getByRole('link', {
 - Test 1: `openTab('Fun Facts')`, then the tab has `aria-selected="true"` (what a screen reader announces) and its panel is visible.
 - Test 2: click Overview (to give it focus), `moveToNextTab()`: Fun Facts panel visible, selected, focused. `moveToPreviousTab()`: the same three checks on Overview. Focus matters: the second key only goes to the right tab if the app moved focus.
 - Test 3: `openTab('Resources')`, `const wikipediaTab = await openWikipedia()`, then `toHaveURL(/https:\/\/en\.wikipedia\.org\/wiki\/Space/)`: only the part our link controls, because Wikipedia rewrites the rest.
+
+## HumanBodyWondersPage
+
+**File:** `tests/pages/topics/HumanBodyWondersPage.ts` (Week 4 Day 2). Spec: `tests/specs/topics/human-body-wonders.spec.ts`.
+
+**What it does:** the Human Body Wonders topic. Its widget is a memory game: 8 face-down cards, 4 pairs, shuffled on each load. Finding all pairs opens a win box (a `<dialog>` element). Why we test it this way: [concepts: Human Body Wonders](concepts.md#human-body-wonders-memory-cards-and-the-win-dialog-week-4-day-2).
+
+### Properties
+
+```ts
+this.memoryCards = this.layout.widget.locator('.memory-card');
+this.winDialog = this.layout.widget.getByRole('dialog');
+this.winDialogCloseButton = this.winDialog.getByRole('button', {
+  name: 'Close',
+});
+this.winDialogHeading = this.winDialog.getByRole('heading', {
+  name: 'You Win!',
+});
+```
+
+- `memoryCards` [PW]: all 8 cards, found by CSS class because they have no role or label (accessibility Issue in the comment above it).
+- `winDialog` [PW]: the `<dialog>` element. Role `dialog`, no name; it's the only one in the widget. A closed `<dialog>` is hidden, so `getByRole` finds it only when it's open.
+- `winDialogCloseButton`, `winDialogHeading` [PW]: found inside the dialog. "You Win!" is a partial match, so the emoji isn't needed.
+
+### Methods
+
+```ts
+  async clickTwoMismatchedCards(): Promise<{
+    firstCard: Locator;
+    secondCard: Locator;
+  }> {
+    const firstCard = this.memoryCards.first();
+    await firstCard.click();
+    const firstCardText = await firstCard.locator('.card-back').innerText();
+
+    const secondCard = this.memoryCards
+      .filter({ hasNotText: firstCardText })
+      .first();
+    await secondCard.click();
+
+    return { firstCard, secondCard };
+  }
+
+  async clickMatchingPairCards(...pairTexts: string[]): Promise<void> {
+    for (const text of pairTexts) {
+      const matchingCards = this.memoryCards.filter({ hasText: text });
+      await matchingCards.nth(0).click();
+      await matchingCards.nth(1).click();
+    }
+  }
+
+  async closeDialog(): Promise<void> {
+    await this.winDialogCloseButton.click();
+  }
+```
+
+- `clickTwoMismatchedCards()` [OURS]: clicks the first card, reads the fact on its back, then clicks the first card **without** that text (`hasNotText` [PW]), so the two can't be a pair. It returns both cards because only the method knows which ones it clicked, and the spec holds no locators. Same idea as `openWikipedia()` returning the new tab.
+- `clickMatchingPairCards(...pairTexts)` [OURS]: for each text, `filter({ hasText })` [PW] finds the 2 cards of that pair (partial match, ignores upper/lower case), and `nth(0)` / `nth(1)` [PW] click each one. `for...of` so each click finishes before the next ([concepts](concepts.md#arrays-and-forof-with-await)). `...pairTexts` is a rest parameter ([concepts](concepts.md#rest-parameters-vs-spread)).
+- `closeDialog()` [OURS]: clicks Close.
+
+### The spec, in short
+
+- Test 1: `const { firstCard, secondCard } = await clickTwoMismatchedCards()`, then both `toContainClass('flipped')`, then both `not.toContainClass('flipped')` (the game turns them back after 1 s; the assertion retries).
+- Test 2: the 4 pair texts live in the test (one spec uses them). `clickMatchingPairCards(...pairTexts)`, then `winDialog` visible, heading "🎉 You Win!", `closeDialog()`, then `winDialog` hidden.

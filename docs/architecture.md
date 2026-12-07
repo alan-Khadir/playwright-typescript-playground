@@ -37,6 +37,7 @@ tests/
     SignInPage.ts  HomePage.ts  DashboardPage.ts  CreateAccountPage.ts  TaskBoardPage.ts
     topics/           one page object per topic page, each with `readonly layout: TopicLayout`
       CryptographyAndCodesPage.ts  VolcanicWorldsPage.ts  TimeAndCalendarsPage.ts  SpaceExplorationPage.ts
+      HumanBodyWondersPage.ts
   test-data/          files tests upload (sample-image.png); shared data once 2+ specs need it
 ```
 
@@ -72,7 +73,7 @@ page.getByLabel('Email');
 
 - `getByRole` for things you interact with (buttons, links, inputs); `getByText` for plain text (div, span, p).
 - Form fields: `getByLabel`, as the Locators page recommends for form controls. It reads the same for every field, and it fails if the label is missing or no longer linked to the field.
-- CSS only when no user-facing locator can exist. Our cases: the page's root element, `page.locator('html')` (`HomePage.htmlElement`), which has no role, label or text; and a container with no role, found by its **tag** and narrowed by what it contains: `communityFacts` = `locator('section').filter({ has: <heading> })`, `supplyPills` = `locator('span').filter({ has: <Remove button> })`. Never a bare tag without `filter`, never ids or classes. ✘ `page.locator('.primary-nav button')` (a role and name exist) / ✔ `page.locator('html')`. Source: [Locators: CSS or XPath](https://playwright.dev/docs/locators#locate-by-css-or-xpath), [Filtering locators](https://playwright.dev/docs/locators#filtering-locators).
+- CSS only when no user-facing locator can exist. Our cases: the page's root element, `page.locator('html')` (`HomePage.htmlElement`), which has no role, label or text; and a container with no role, found by its **tag** and narrowed by what it contains: `communityFacts` = `locator('section').filter({ has: <heading> })`, `supplyPills` = `locator('span').filter({ has: <Remove button> })`. Never a bare tag without `filter`, and never ids or classes, with one exception: a clickable `<div>` with no role, label or unique text, where a class is the only way to find it. Our case: `HumanBodyWondersPage.memoryCards` = `locator('.memory-card')`. Raise it as an accessibility Issue: [concepts](learning/concepts.md#no-role-on-a-clickable-element-css-class-plus-an-issue). ✘ `page.locator('.primary-nav button')` (a role and name exist) / ✔ `page.locator('html')`. Source: [Locators: CSS or XPath](https://playwright.dev/docs/locators#locate-by-css-or-xpath), [Filtering locators](https://playwright.dev/docs/locators#filtering-locators).
 - A name or text with a fixed part and a changing part: match the fixed part (string for "contains", RegExp for starts/ends with), assert the full text in the spec. E.g. `TopicLayout.widget` uses `{ name: /interactive component/ }`. RegExp reference: [concepts](learning/concepts.md#regular-expressions-regexp-week-3-days-3-4).
 - Test IDs are stable but not user-facing: they still pass if the label is missing. Use them only when no user-facing locator is unique. Our case: the toast, `getByTestId('toast-notification')`: 6 elements have role `alert` and alerts have no name. Before choosing a test id, check whether it's an accessibility gap worth raising: [concepts: Asking developers for accessible locators](learning/concepts.md#asking-developers-for-accessible-locators-week-3-day-1).
 
@@ -250,7 +251,7 @@ async signIn(email: string, password: string): Promise<void> {}
   ```
   The page object builds the component itself (not passed in as a constructor input), so the fixture stays `new HomePage(page)`.
 - No wrappers around Playwright's own API: no GENERIC helpers such as `clickElement(locator)` or custom wait, retry or log functions. A page-specific user action like `openSignIn()` is not a wrapper.
-- When a click opens a **new browser tab**, the page-object method gives that tab back to the spec, so the spec can check it (every `expect` lives in the spec):
+- When a click opens a **new browser tab**, or the method chooses which elements to act on while it runs (`clickTwoMismatchedCards()` returns `{ firstCard, secondCard }`), the page-object method gives them back to the spec, so the spec can check it (every `expect` lives in the spec):
 
   ```ts
   // page object: returns the new tab
