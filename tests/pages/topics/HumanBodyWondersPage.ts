@@ -8,7 +8,7 @@ import { TopicLayout } from '../../components/TopicLayout';
 export class HumanBodyWondersPage {
   readonly layout: TopicLayout;
   /** The 8 cards. They are plain <div>s with no role or label, so CSS is the only way to
-   *  find them. Keyboard and screen-reader users can't play either: see the GitHub Issue (bug label). */
+   *  find them. Keyboard and screen-reader users can't play either: see GitHub Issue #24. */
   readonly memoryCards: Locator;
   readonly winDialog: Locator;
   readonly winDialogCloseButton: Locator;
