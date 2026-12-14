@@ -37,7 +37,7 @@ tests/
     SignInPage.ts  HomePage.ts  DashboardPage.ts  CreateAccountPage.ts  TaskBoardPage.ts
     topics/           one page object per topic page, each with `readonly layout: TopicLayout`
       CryptographyAndCodesPage.ts  VolcanicWorldsPage.ts  TimeAndCalendarsPage.ts  SpaceExplorationPage.ts
-      HumanBodyWondersPage.ts
+      HumanBodyWondersPage.ts  OpticalIllusionsPage.ts
   test-data/          files tests upload (sample-image.png); shared data once 2+ specs need it
 ```
 
@@ -121,6 +121,16 @@ Use the matching web-first assertion, never a one-off read of the value:
 | `await expect(page).toHaveURL('/html/dashboard.html')` | `expect(page.url()).toContain('dashboard')`           |
 | `await expect(locator).toHaveCount(3)`                 | `expect(await locator.count()).toBe(3)`               |
 | `await expect(locator).toHaveValue('hello')`           | `expect(await locator.inputValue()).toBe('hello')`    |
+
+**When `toBe` is right.** The table above is about things on the page. They can still change, so give `expect` the locator and let it retry. A plain value is different: a string or number your code already holds, which can't change any more. For that, `toBe` / `toEqual` is right, because there is nothing to wait for.
+
+| What `expect` gets                  | Example                                                                                                        | Use                                                         |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| A locator (something on the page)   | `opticalIllusionsPage.riddleAnswerInput`                                                                       | ✔ `await expect(locator).toHaveValue('illusion')` (retries) |
+| A value read from the page just now | `await riddleAnswerInput.inputValue()`                                                                         | ✘ `toBe`: read once, the page may still change              |
+| A plain value already final         | `message`, the text `resetProgress()` captured from the browser dialog (no locator can reach a browser dialog) | ✔ `expect(message).toBe('Are you sure…')`                   |
+
+Quick check: `await` inside `expect( )` means a value read once (✘ for page state). `await` before `expect` means a locator that retries (✔). Why: [concepts: a locator or a value in expect](learning/concepts.md#a-locator-or-a-value-in-expect).
 
 Don't check what Playwright already checks before an action. Before `click()` or `fill()` it waits for the element to be visible, stable, enabled and not covered.
 Source: [Auto-waiting](https://playwright.dev/docs/actionability).
@@ -340,19 +350,19 @@ Why it works this way: [concepts: Environment variables and .env](learning/conce
 
 ### Naming
 
-| What                               | Pattern                                                                                                                                         | Examples                                                                                     |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Open this page directly by its URL | `goto()` (one word, like Playwright's `page.goto()`)                                                                                            | `homePage.goto()`, `signInPage.goto()`                                                       |
-| Reach another page through the UI  | `open` + destination page object name without `Page`                                                                                            | `openSignIn()` → `SignInPage`, `openCreateAccount()`, `openTaskBoard()`, `openTopic(title)`  |
-| Any other user action              | the user's verb                                                                                                                                 | `signIn(email, password)`, `toggleDarkMode()`                                                |
-| Locator properties                 | what it is + kind of element; links use their text                                                                                              | `emailInput`, `signInButton`, `loginLink`, `darkModeButton`, `heading`                       |
-| Data type properties               | the value, not the element                                                                                                                      | `acceptTerms: boolean` (its locator: `termsCheckbox`), `fullName` (locator: `fullNameInput`) |
-| Shared component locators          | what it is, not what today's text says                                                                                                          | `toast.message`, not `toast.successMessage`                                                  |
-| Spec files                         | kebab-case, one per screen, in `tests/specs/<area>/`, mirroring `tests/pages/` ([DR 004](decisions/004-spec-naming.md))                         | `sign-in/sign-in.spec.ts`, `topics/cryptography-and-codes.spec.ts`                           |
-| Page object classes and files      | PascalCase + `Page`, file named the same                                                                                                        | `CreateAccountPage` in `CreateAccountPage.ts`                                                |
-| Components (part of a screen)      | PascalCase, no `Page` (you can't open it), in `tests/components/`                                                                               | `NavBar` in `NavBar.ts`; property on the page object: `navBar`                               |
-| Methods                            | camelCase (small first letter)                                                                                                                  | `toggleDarkMode()`, not `ToggleDarkMode()`                                                   |
-| Test titles                        | condition or user action + expected result; name which error; lowercase except on-screen text; no "should"; the describe already names the area | `'Login link opens the sign-in page'`, `'a short password shows a password length error'`    |
+| What                               | Pattern                                                                                                                                         | Examples                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Open this page directly by its URL | `goto()` (one word, like Playwright's `page.goto()`)                                                                                            | `homePage.goto()`, `signInPage.goto()`                                                                |
+| Reach another page through the UI  | `open` + destination page object name without `Page`                                                                                            | `openSignIn()` → `SignInPage`, `openCreateAccount()`, `openTaskBoard()`, `openTopic(title)`           |
+| Any other user action              | the user's goal, not the steps; data comes in as a parameter                                                                                    | `signIn(email, password)`, `toggleDarkMode()`, `answerRiddle(answer)` (✘ `fillAnswerAndClickCheck()`) |
+| Locator properties                 | what it is + kind of element; links use their text                                                                                              | `emailInput`, `signInButton`, `loginLink`, `darkModeButton`, `heading`                                |
+| Data type properties               | the value, not the element                                                                                                                      | `acceptTerms: boolean` (its locator: `termsCheckbox`), `fullName` (locator: `fullNameInput`)          |
+| Shared component locators          | what it is, not what today's text says                                                                                                          | `toast.message`, not `toast.successMessage`                                                           |
+| Spec files                         | kebab-case, one per screen, in `tests/specs/<area>/`, mirroring `tests/pages/` ([DR 004](decisions/004-spec-naming.md))                         | `sign-in/sign-in.spec.ts`, `topics/cryptography-and-codes.spec.ts`                                    |
+| Page object classes and files      | PascalCase + `Page`, file named the same                                                                                                        | `CreateAccountPage` in `CreateAccountPage.ts`                                                         |
+| Components (part of a screen)      | PascalCase, no `Page` (you can't open it), in `tests/components/`                                                                               | `NavBar` in `NavBar.ts`; property on the page object: `navBar`                                        |
+| Methods                            | camelCase (small first letter)                                                                                                                  | `toggleDarkMode()`, not `ToggleDarkMode()`                                                            |
+| Test titles                        | condition or user action + expected result; name which error; lowercase except on-screen text; no "should"; the describe already names the area | `'Login link opens the sign-in page'`, `'a short password shows a password length error'`             |
 
 Name the user's goal, not the mechanics:
 

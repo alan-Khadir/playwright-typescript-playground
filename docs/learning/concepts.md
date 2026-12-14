@@ -504,7 +504,7 @@ test.describe('Sign in', () => {
 - `test('name', async ({ page }) => { ... })` defines one test: a **name** (say the expected outcome, so a failure reads like a bug report) and a **body** (an async function, so you can `await` inside).
 - `test.describe('Sign in', ...)` groups related tests. The report shows "Sign in › valid user reaches the dashboard".
 - `{ page }` asks Playwright for a **fixture**: something it prepares before the test and cleans up after. `page` is a fresh tab in a fresh, empty browser context (no cookies or storage from other tests). That's why each test is independent. Custom fixtures come in Week 2.
-- `() => { ... }` is an **arrow function**: a short way to write a function. `async ({ page }) => { ... }` is a function that receives an object and pulls the `page` out of it.
+- `() => { ... }` is an **arrow function**: a short way to write a function. `async ({ page }) => { ... }` is a function that receives an object and pulls the `page` out of it. The three forms in full: [Arrow functions: three forms](#arrow-functions-three-forms).
 
 ### Assertions with `expect`
 
@@ -1777,3 +1777,140 @@ const firstCardText = await firstCard.locator('.card-back').innerText();
 - **Variable with a value:** optional. TypeScript works it out (`const pairTexts = ['...']` is `string[]`; hover the name in VS Code to see it).
 - **Parameter:** always. There's no value yet, so TypeScript can't guess. ✘ `clickMatchingPairCards(...pairTexts)` → the parameter becomes `any`; `npm run lint` reports `Unsafe assignment of an 'any' value` and `npm run typecheck` reports that it implicitly has an `any[]` type.
 - **Return type of a method:** we always write it (`Promise<void>`), so the method's promise is clear at a glance.
+- **Exception, contextual typing:** a parameter of a function written straight inside a call needs no type. In `this.page.once('dialog', (dialog) => ...)`, Playwright's type definitions say the listener receives a `Dialog`, so TypeScript gives `dialog` that type. A standalone `function pressOk(box: Dialog)` has no such context, so it needs the type.
+
+## Optical Illusions: iframes and browser dialogs (Week 4 Day 3)
+
+The Optical Illusions widget is a riddle. A correct answer ("illusion") shows a hidden panel. The panel holds an iframe: a second page (`embed.html`) shown inside ours. "Reset Progress" asks "Are you sure…?" through the browser's `confirm()`. The app has no toggle button, so the riddle is the nearest thing to the plan's "toggle reveals the panel". Code: [walkthrough](walkthroughs.md#opticalillusionspage).
+
+### Iframes and `contentFrame()`
+
+- **What:** an `<iframe>` element shows a whole separate page inside ours. Ours shows `embed.html`, with its own `<html>`, `<head>` and `<body>`.
+- **Why it matters:** a normal locator only searches the main page. It never looks inside an iframe, so `layout.widget.getByRole('heading', { name: 'Bonus Content Unlocked!' })` finds nothing.
+- **How (two steps):**
+  1. Find the iframe element like any other element. Ours has a `title`, so `getByTitle(...)` [PW].
+  2. Call `.contentFrame()` [PW] on that locator. It gives a `FrameLocator`: an object whose `getBy...` methods search inside the iframe's page.
+
+```ts
+this.bonusContentIframe = this.layout.widget.getByTitle(
+  'Bonus content about Optical Illusions',
+);
+this.bonusContentHeading = this.bonusContentIframe
+  .contentFrame()
+  .getByRole('heading', { name: '🎭 Bonus Content Unlocked!' });
+```
+
+- `getByRole(...)` on a `FrameLocator` returns a normal `Locator`, so `expect(...).toBeVisible()` works as usual.
+- ✘ `this.layout.widget.getByRole('Iframe', ...)`: an iframe has no ARIA role. `npm run typecheck` reports `Argument of type '"Iframe"' is not assignable to parameter of type '"alert" | "alertdialog" | ...'`.
+- **Alternative:** `page.frameLocator('#id')` does the same job, but it starts from a CSS selector. Our iframe has no `id`, and our rule is user-facing locators first. Use it only when the iframe has nothing user-facing (no title).
+- **Check the panel too:** checks inside the iframe prove its page loaded. They don't prove the panel around it is shown. That's why test 1 also checks the panel's own heading, "🌟 Unlocked Content", outside the iframe.
+- **Interview line:** "An iframe is a separate page, so a normal locator can't see into it. I find the iframe by something user-facing, like its title, call contentFrame(), and then use getByRole inside it as usual."
+- Docs: [Frames](https://playwright.dev/docs/frames), [locator.contentFrame](https://playwright.dev/docs/api/class-locator#locator-content-frame).
+
+### DevTools roles vs ARIA roles
+
+- Chrome DevTools → Elements → Accessibility shows "Role: Iframe" for our iframe. That is Chrome's own internal name. Chrome uses it to build its accessibility tree (the list of elements screen readers see). Other internal names: `generic`, `RootWebArea`.
+- Playwright's `getByRole` accepts only **ARIA roles**: the official W3C list (button, heading, region, dialog…). An iframe has no ARIA role, so `getByRole('iframe')` can't work. Hover `getByRole` in VS Code to see the full list Playwright allows.
+- The **Name** line in that panel is still useful: it shows the accessible name and where it came from. For our iframe it is "Bonus content about Optical Illusions", taken from `title`. That told us to use `getByTitle`.
+- Docs: [W3C ARIA roles](https://www.w3.org/TR/wai-aria-1.2/#role_definitions), [Locate by role](https://playwright.dev/docs/locators#locate-by-role).
+
+### Browser dialogs (`confirm()`)
+
+1. **What and why:** `alert()`, `confirm()` and `prompt()` are JavaScript functions built into the browser [JS]. Each opens a box the browser draws itself, outside the HTML. No locator can see it, and there is no "OK" button in the page to click. The page's JavaScript is paused until the box is answered. Our "Reset Progress" uses `confirm()` (`app.js` line 723): OK returns `true` and the app resets; Cancel returns `false` and nothing changes.
+2. **How, with our app:** tell Playwright what to do **before** the click that opens the box.
+
+```ts
+async resetProgress(action: ResetAction): Promise<string> {
+  let dialogMessage = '';
+  this.page.once('dialog', async (dialog) => {
+    dialogMessage = dialog.message();
+    if (action === 'accept') {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  });
+  await this.resetProgressButton.click();
+  return dialogMessage;
+}
+```
+
+Timeline: `once` only **stores** the function. The click makes the app call `confirm()`. Playwright fires its `'dialog'` event and runs the stored function. `accept()` = OK, `dismiss()` = Cancel. `confirm()` returns, and the click finishes.
+
+3. **Recommended:** `page.once('dialog', ...)` inside the page-object method, added before the click, in the same method (one user intent: "reset and say OK"). The `expect`s stay in the spec.
+4. **Alternatives and what goes wrong:**
+   - ✘ Listener after the click: the box is already gone (cancelled by default), so nothing resets.
+   - ✘ `page.getByRole('button', { name: 'OK' }).click()`: the box isn't in the page. It times out.
+   - ✘ `page.on(...)` instead of `once`: it stays for the rest of the test. A second reset gets two listeners on the same box, and the second one fails because the box is already answered. It also silently answers any later, unexpected box.
+   - ✘ No listener at all: Playwright cancels every browser dialog automatically. Fine for Cancel, but then the test can't tell "cancelled" from "the box never opened".
+5. **When an alternative is OK:** `page.on` for a whole test only when every dialog in it should get the same answer, e.g. accepting a "Leave site?" box on every page change.
+6. **Interview line:** "Browser dialogs aren't part of the page, and Playwright dismisses them by default. I register page.once('dialog') before the action that opens it, accept or dismiss inside the handler, and capture dialog.message() so the test can prove the dialog really appeared."
+
+- **Every listener must answer:** once a listener exists, Playwright stops cancelling that box. ✘ `page.once('dialog', () => {})` leaves the page frozen.
+- **Who made `'dialog'`?** Playwright [PW]. Its `Page` has a fixed list of events (`'dialog'`, `'popup'`, `'console'`, `'download'`). "Fires" means "announces it just happened". The `.on` / `.once` way of listening is Node's standard pattern (EventEmitter). TypeScript only describes the types; it can't create events.
+- **What each piece is, and what you can rename:**
+
+| Piece                                  | Who made the name                | What it does                                             | Rename it?                               |
+| -------------------------------------- | -------------------------------- | -------------------------------------------------------- | ---------------------------------------- |
+| `this.page`                            | **ours** (constructor parameter) | the browser tab                                          | only together with the constructor       |
+| `once`                                 | Playwright                       | store a function, run it the next time the event happens | no                                       |
+| `'dialog'`                             | Playwright                       | **argument**: which event to wait for                    | no                                       |
+| `(dialog)`                             | **ours**                         | **parameter**: Playwright puts the opened box in here    | yes: `(box) => box.accept()` is the same |
+| `=>`                                   | JavaScript                       | separates the parameter from what the function does      | no                                       |
+| `accept()` / `dismiss()` / `message()` | Playwright (on `Dialog`)         | press OK / press Cancel / read the box's text            | no                                       |
+
+- **The same function, written the long way:** `function pressOk(box: Dialog) { return box.accept(); }` then `this.page.once('dialog', pressOk);`. Pass the function itself, not `pressOk()`. A standalone function needs `box: Dialog`; written inline, TypeScript works the type out ([contextual typing](#when-to-write-a-type)).
+- **C#/Selenium trap:** Selenium doesn't cancel a box. The next command throws `UnhandledAlertException`, so you switch to the alert **after** the click. In Playwright that order is wrong: by then the box was already cancelled. Listener first.
+- **Advanced, later:** `page.waitForEvent('dialog')` (the popup pattern) also works when you need the `Dialog` object back in the method.
+- Docs: [Dialogs](https://playwright.dev/docs/dialogs), [page 'dialog' event](https://playwright.dev/docs/api/class-page#page-event-dialog), [Dialog](https://playwright.dev/docs/api/class-dialog).
+
+### Callbacks and closures
+
+- **Callback** [JS]: a function you pass to another function, so the other one can call it later. `(dialog) => { ... }` is a callback; `page.once` stores it and Playwright calls it when the box opens. A callback that runs when an event happens is also called an **event handler**.
+- **A function as a parameter** [TS]: its type looks like an arrow function. `(text: string) => void` means "a function that takes one string and returns nothing". Playwright's own line (`node_modules/playwright-core/types/types.d.ts`): `once(event: 'dialog', listener: (dialog: Dialog) => any): this;`.
+- **The parameter and the argument are two names for one function:** in `onEvent('dialog', saveText)`, `saveText` is the argument and `handler` is the parameter inside `onEvent`. `handler(...)` runs the code of `saveText`.
+- **Closure** [JS]: a function can see and change the variables around the place where it was written. That's how the listener fills `dialogMessage` even though Playwright ignores what the listener returns.
+- **Two ways to get a value out of a function:** `return` it (`resetProgress` returns `dialogMessage` to the spec), or write it into an outside variable (the listener writes `dialogMessage`). The outside variable must be `let`, because it changes.
+- Docs: [MDN: callback function](https://developer.mozilla.org/en-US/docs/Glossary/Callback_function), [MDN: closures](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures).
+
+### Arrow functions: three forms
+
+The [Week 1 one-liner](#test-testdescribe-and-the--page--fixture) in full. Read `=>` as "then do": parameters on the left, what the function does on the right. [JS]
+
+```ts
+function pressOk(dialog: Dialog) {
+  return dialog.accept();
+} // 1. normal function
+const pressOk = (dialog: Dialog) => {
+  return dialog.accept();
+}; // 2. arrow with { }: write return yourself
+const pressOk = (dialog: Dialog) => dialog.accept(); // 3. short arrow: the result is returned automatically
+```
+
+- Left of `=>`: the parameters in `( )`. None: `()`. Two: `(a, b)`.
+- Right of `=>`: one expression (returned automatically) or a `{ }` block (several lines).
+- Without a name, written straight inside a call: `this.page.once('dialog', (dialog) => dialog.accept())`. Every fixture is one too: `async ({ page }, use) => { ... }`.
+- Gotcha: a `{ }` body doesn't return anything by itself. Inside one, `dialog.accept()` without `await` leaves a promise nobody waits for; `npm run lint` reports `@typescript-eslint/no-floating-promises`. ✔ make it `async` and `await` the call.
+- Docs: [MDN: arrow functions](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions).
+
+### Type narrowing
+
+- [TS] Inside an `if`, TypeScript narrows a union to what's left. With `ResetAction = 'accept' | 'dismiss'`, after `if (action === 'accept')` the `else` can only be `'dismiss'`.
+- ✘ `else if (action === 'dismiss')`: a check that can never be false. ✔ plain `else`.
+- Union types themselves: [Union types and literal unions](#union-types-and-literal-unions).
+- Docs: [TypeScript: narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html).
+
+### Tests where "nothing changes" can't fail
+
+- Test 3 (Cancel) expects the panel to stay open and the answer to stay. That's also what happens if the box **never opened** (e.g. a broken Reset button). With only those checks, test 3 stayed green even with the listener removed.
+- ✔ Also prove the action happened: `resetProgress` returns `dialog.message()`, and the spec checks it with `toBe('Are you sure you want to reset your progress for this topic?')`. If the box never opens, the message stays `''` and the test fails.
+- Habit: after writing a check, break the code on purpose (comment out the action) and make sure the test goes red.
+
+### A locator or a value in `expect`
+
+- JavaScript runs the inside of `expect( )` first. What `expect` receives decides whether it can retry.
+- ✘ `expect(await widget.textContent()).toContain('Mystery Reveal')`: `textContent()` reads the text once (here "Loading content..."), so `expect` only gets a string. It can't look again, and it fails if the page is slow.
+- ✔ `await expect(widget).toContainText('Mystery Reveal')`: `expect` gets the locator (directions to the element), so it re-reads until it matches (up to 5 s).
+- Quick check: `await` **inside** the brackets = a value read once. `await` **before** `expect` = a locator that retries.
+- ✔ `expect(message).toBe(...)` is right when the value is already final: `message` was captured when the box opened, and a browser dialog has no locator anyway.
+- Rule: [architecture: Assertions and waiting](../architecture.md#assertions-and-waiting).

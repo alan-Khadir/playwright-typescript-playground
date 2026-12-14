@@ -21,6 +21,8 @@ Contents:
 - [CryptographyAndCodesPage](#cryptographyandcodespage) (`tests/pages/topics/CryptographyAndCodesPage.ts`) (Week 3 Day 3)
 - [TimeAndCalendarsPage](#timeandcalendarspage) (`tests/pages/topics/TimeAndCalendarsPage.ts`) (Week 3 Day 4)
 - [SpaceExplorationPage](#spaceexplorationpage) (`tests/pages/topics/SpaceExplorationPage.ts`, `tests/specs/topics/space-exploration.spec.ts`) (Week 4 Day 1)
+- [HumanBodyWondersPage](#humanbodywonderspage) (`tests/pages/topics/HumanBodyWondersPage.ts`, `tests/specs/topics/human-body-wonders.spec.ts`) (Week 4 Day 2)
+- [OpticalIllusionsPage](#opticalillusionspage) (`tests/pages/topics/OpticalIllusionsPage.ts`, `tests/specs/topics/optical-illusions.spec.ts`) (Week 4 Day 3)
 
 ---
 
@@ -1196,3 +1198,89 @@ this.winDialogHeading = this.winDialog.getByRole('heading', {
 
 - Test 1: `const { firstCard, secondCard } = await clickTwoMismatchedCards()`, then both `toContainClass('flipped')`, then both `not.toContainClass('flipped')` (the game turns them back after 1 s; the assertion retries).
 - Test 2: the 4 pair texts live in the test (one spec uses them). `clickMatchingPairCards(...pairTexts)`, then `winDialog` visible, heading "🎉 You Win!", `closeDialog()`, then `winDialog` hidden.
+
+## OpticalIllusionsPage
+
+**File:** `tests/pages/topics/OpticalIllusionsPage.ts` (Week 4 Day 3). Spec: `tests/specs/topics/optical-illusions.spec.ts`.
+
+**What it does:** the Optical Illusions topic. Its widget is a riddle. A correct answer shows a hidden panel with an iframe (`embed.html`, a second page inside ours). "Reset Progress" asks through the browser's `confirm()`. Why we test it this way: [concepts: Optical Illusions](concepts.md#optical-illusions-iframes-and-browser-dialogs-week-4-day-3).
+
+### Type and properties
+
+```ts
+export type ResetAction = 'accept' | 'dismiss';
+```
+
+- `ResetAction` [TS]: a union of two strings. `resetProgress('accept')` reads like the test step, and `npm run typecheck` rejects anything else (`'ok'`). `export` lets other files use it.
+
+```ts
+this.riddleAnswerInput = this.layout.widget.getByLabel('Your answer');
+this.checkAnswerButton = this.layout.widget.getByRole('button', {
+  name: 'Check Answer',
+});
+this.bonusContentIframe = this.layout.widget.getByTitle(
+  'Bonus content about Optical Illusions',
+);
+this.bonusContentHeading = this.bonusContentIframe
+  .contentFrame()
+  .getByRole('heading', { name: '🎭 Bonus Content Unlocked!' });
+this.bonusContentImage = this.bonusContentIframe
+  .contentFrame()
+  .getByRole('img', {
+    name: 'Illustration representing the science of perception and optical illusions',
+  });
+this.unlockedContentHeading = this.layout.widget.getByRole('heading', {
+  name: 'Unlocked Content',
+});
+this.resetProgressButton = this.layout.widget.getByRole('button', {
+  name: 'Reset Progress',
+});
+```
+
+- `riddleAnswerInput`, `checkAnswerButton` [PW]: the input by its label, the button by its text.
+- `bonusContentIframe` [PW]: the iframe element, found by its `title` (it has no ARIA role). `private`, because specs only check what's inside it.
+- `bonusContentHeading`, `bonusContentImage` [PW]: `.contentFrame()` steps into the iframe's page; `getByRole` then searches there. The image is found by its alt text (role `img`).
+- `unlockedContentHeading` [PW]: the panel's own h3 "🌟 Unlocked Content", **outside** the iframe. The panel is a `<div hidden>`, which hides everything in it, so this heading shows whether the panel is open. Partial match: "Unlocked Content" is enough. ✘ "Unlock" would also match "Solve the Riddle to Unlock" (strict mode error).
+- `resetProgressButton` [PW]: "🗑️ Reset Progress", partial match without the emoji.
+
+### Methods
+
+```ts
+async answerRiddle(answer: string): Promise<void> {
+  await this.riddleAnswerInput.fill(answer);
+  await this.checkAnswerButton.click();
+}
+```
+
+- `answerRiddle(answer)` [OURS]: named after the user's goal, not the steps. The answer comes in as a parameter, so the test data ("illusion") stays in the spec.
+
+```ts
+async resetProgress(action: ResetAction): Promise<string> {
+  let dialogMessage = '';
+  this.page.once('dialog', async (dialog) => {
+    dialogMessage = dialog.message();
+    if (action === 'accept') {
+      await dialog.accept();
+    } else {
+      await dialog.dismiss();
+    }
+  });
+  await this.resetProgressButton.click();
+  return dialogMessage;
+}
+```
+
+- `Promise<string>` [TS]: the method returns the box's text, so the spec can prove the box appeared.
+- `let dialogMessage = ''` [JS]: created outside the listener, so the listener can fill it and `return` can read it (closure). `let`, because it changes.
+- `this.page.once('dialog', ...)` [PW]: **stores** the function for the next browser dialog. Nothing runs yet. Added before the click, because the box opens during the click and Playwright cancels any box nobody listens for.
+- `async (dialog) => { ... }` [JS]: the listener. `dialog` [OURS] is the parameter Playwright fills with the box. Its type, `Dialog`, comes from Playwright's type definitions (contextual typing).
+- `dialog.message()` [PW]: the box's text, "Are you sure you want to reset your progress for this topic?".
+- `if / else` [JS]: OK or Cancel. Plain `else`: `ResetAction` has only two values, so TypeScript knows the rest is `'dismiss'` (type narrowing). `await`, so the promise isn't left floating (`no-floating-promises`).
+- `await this.resetProgressButton.click()` [PW]: the app calls `confirm()`, Playwright runs the stored listener, the box is answered, then the click finishes.
+- `return dialogMessage` [JS]: by now the listener has filled it.
+
+### The spec, in short
+
+- Test 1: `answerRiddle('illusion')`, then `unlockedContentHeading`, `bonusContentHeading` and `bonusContentImage` visible.
+- Test 2: unlock, check the panel is open, `resetProgress('accept')`, then the answer input is empty (`toHaveValue('')`) and `unlockedContentHeading` is hidden.
+- Test 3: unlock, check the panel is open, `const message = await resetProgress('dismiss')`, `expect(message).toBe(...)` (a plain string, already final, so `toBe` is right), then the answer is still "illusion" and the panel is still visible.
