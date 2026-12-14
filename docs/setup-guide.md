@@ -1222,6 +1222,35 @@ npm run typecheck                                 # 3. tsc: no output = no type 
 npm test                                          # 4. 27 passed (1 setup + 26 tests)
 ```
 
+## Step 22. Optical Illusions: iframe and browser dialog (Week 4 Day 3)
+
+**Where:** VS Code terminal, repo root `PS C:\git-personal\playwright-typescript-playground>`.
+
+```powershell
+git switch main                          # go to the main branch
+git pull                                 # bring down the latest main from GitHub
+git switch -c feat/optical-illusions     # create the branch AND switch to it
+```
+
+No new packages.
+
+| File                                           | What it is                                                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `tests/pages/topics/OpticalIllusionsPage.ts`   | the riddle, the panel, the iframe content (`contentFrame()`), `resetProgress(action)` with the browser dialog |
+| `tests/specs/topics/optical-illusions.spec.ts` | 3 tests: correct answer unlocks the panel, accept reset hides it, dismiss reset keeps it                      |
+| `tests/fixtures/index.ts`                      | adds `opticalIllusionsPage`                                                                                   |
+
+Rules: `docs/architecture.md`, "Locators", "Assertions and waiting", "Naming".
+
+**Check (fastest first):**
+
+```powershell
+npm run format:check                              # 1. Prettier: "All matched files use Prettier code style!"
+npm run lint                                      # 2. ESLint: no output = no problems
+npm run typecheck                                 # 3. tsc: no output = no type errors
+npm test                                          # 4. 30 passed (1 setup + 29 tests)
+```
+
 ## Run, debug and report commands
 
 **Where:** VS Code terminal, in the repo root.
