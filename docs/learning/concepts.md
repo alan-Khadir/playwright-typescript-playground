@@ -1914,3 +1914,69 @@ const pressOk = (dialog: Dialog) => dialog.accept(); // 3. short arrow: the resu
 - Quick check: `await` **inside** the brackets = a value read once. `await` **before** `expect` = a locator that retries.
 - ✔ `expect(message).toBe(...)` is right when the value is already final: `message` was captured when the box opened, and a browser dialog has no locator anyway.
 - Rule: [architecture: Assertions and waiting](../architecture.md#assertions-and-waiting).
+
+## Task Board: drag and drop and saved state (Week 4 Day 4)
+
+What we test: [walkthroughs: TaskBoardPage](walkthroughs.md#taskboardpage).
+
+### Drag and drop with `dragTo`
+
+- **What:** `source.dragTo(target)` [PW] drags one element onto another, like a user with a mouse. The app here uses the browser's built-in drag and drop (`dragstart` on the card, `drop` on the column, app.js ~1079-1100).
+- **How it works, in order:** 1. press the mouse on the source; 2. scroll the target into view if it isn't fully on screen; 3. move the mouse to the drop point; 4. release. The drag only starts at step 3, when the mouse moves with the button held. The browser then drags whatever is under the mouse **at that moment**.
+- **The trap we hit:** the In Progress column is taller than the 720 px window, so step 2 scrolled the page. The mouse stayed on the same spot of the screen, a different card slid under it, and "Space Exploration Quiz" moved instead of "Explore Deep Ocean".
+- **Fix:** ✘ `.dragTo(column)` ✔ `.dragTo(column, { targetPosition: { x: 10, y: 20 } })`. `targetPosition` is a point measured from the target's top-left corner. Near the top, the drop point is already on screen, so nothing scrolls. Without it, the docs only promise "some visible point of the element", so you don't control where it drops.
+- **Alternative:** `page.mouse.down()`, `mouse.move()`, `mouse.up()` step by step. Only when `dragTo` can't do it (e.g. a drag library that needs several small moves). More code, more ways to get it wrong.
+- **Prove the right item moved:** check the item left its old place and arrived in the new one. Without those checks, the wrong-card bug passed.
+- **Interview line:** "I use `dragTo`, and I check both ends: the item left the old place and is in the new one. If the target is large, I set `targetPosition`, because a scroll between the press and the drag can make the browser drag a different element."
+- Docs: [Drag and drop](https://playwright.dev/docs/input#drag-and-drop), [`locator.dragTo`](https://playwright.dev/docs/api/class-locator#locator-drag-to).
+
+### Saved state and test isolation
+
+- The board is saved in **localStorage** (key `tp_taskboard`), which lives in the browser, not on a server.
+- Playwright starts each test in a new **browser context**: a fresh, empty browser profile with its own localStorage and cookies. One worker starts the browser once and reuses it; each test gets a new context inside it (fast to create).
+- Our context loads only `playwright/.auth/user.json` (`authToken`), so every test starts with the 6 default tasks. No "put the card back" step is needed, and parallel tests can't affect each other.
+- ✘ "each test gets its own browser" ✔ "each test gets its own browser context".
+- Clean-up **is** needed when state lives outside the browser (a server or a database): Week 7, Topics API.
+- Docs: [Browser contexts](https://playwright.dev/docs/browser-contexts).
+
+### A method that returns a locator
+
+- `taskCardInColumn(taskName, column): Locator`: one card, only if it's inside that column. No `async`: building a locator doesn't touch the page, so there is nothing to wait for.
+- Why not return it from `moveTask`: the spec needs it **before** the move too, and an action should do one job. (`resetProgress` returns the dialog text because that text only exists during the click.)
+- A locator is a description. Each `expect` searches the page again, so the same call works before the move, after it and after `reload()`, when the app has drawn new cards.
+
+### "Not there" checks: `toBeHidden` or `toHaveCount(0)`
+
+- `toBeHidden()`: passes if the locator finds nothing **or** finds a hidden element. Reads as what the user sees.
+- `toHaveCount(0)`: passes only if it finds nothing. Stricter, but tied to **how** the app removes the element (fails if the app later hides it instead).
+- `.not.toBeVisible()` means the same as `toBeHidden()`; `npm run lint` reports `playwright/no-useless-not` and asks for `toBeHidden()`.
+
+### `page.evaluate` and a fail-first check
+
+- `page.evaluate(fn)` [PW] runs a function **inside the browser page**, not in Node. That's why `localStorage` works there and not straight in the test. Variables from the test are passed as a second argument.
+- Use it for set-up or experiments no user action can do; never for clicks or typing.
+- Fail-first, temporary, in the spec, deleted after: `await page.evaluate(() => localStorage.clear());` just before the reload. The "still there after reload" check must fail. It did, so that check really tests the saving.
+- `page` (Playwright's tab) and `taskBoardPage` (ours) work on the same tab: the fixture passes `page` into `new TaskBoardPage(page)`, which keeps it as `this.page`.
+- Docs: [Evaluating JavaScript](https://playwright.dev/docs/evaluating).
+
+### Seeing what `getByRole` can see: `ariaSnapshot()`
+
+- **What:** `locator.ariaSnapshot()` [PW] returns the accessibility tree of an element as text: the roles and names `getByRole` searches. Use it to find out why `getByRole` can't find something.
+- **How (temporary, then delete):** in the spec, ask the fixtures for `page`, then after `goto()`:
+
+```ts
+console.log(await page.locator('#taskboard').ariaSnapshot()); // print the board as Playwright's accessibility tree sees it
+```
+
+- Run only that spec; the tree prints in the terminal. On the Task Board it shows 3 `heading` lines, but each card only as `strong:` and `text:` lines: no role, no name ([#27](https://github.com/alan-Khadir/playwright-typescript-playground/issues/27)).
+- Any locator works: `page.locator('body')` for the whole page. Never commit it: it's a debugging print, not a check (it breaks "specs hold no locators").
+- **No code:** Chrome DevTools → Elements → select the element → **Accessibility** tab (Role, Name). DevTools shows `generic` where there is no ARIA role.
+- **As a real check (later):** `await expect(locator).toMatchAriaSnapshot(...)` compares the tree with an expected one.
+- Docs: [Aria snapshots](https://playwright.dev/docs/aria-snapshots).
+
+### TypeScript from this session
+
+- **`async` always returns a Promise** [JS]: `return 'Crack Codes'` in an `async` function gives the caller `Promise<string>`; `await` takes the string out. Without `await`, `console.log` prints `Promise { 'Crack Codes' }`.
+- **Nested object types** [TS]: `type Position = { x: number; y: number }`, `type DropOptions = { targetPosition: Position }`. A type holds no values; the values come in the call: `{ targetPosition: { x: 10, y: 20 } }`. A missing `y` fails `npm run typecheck`: "Property 'y' is missing in type '{ x: number; }' but required in type 'Position'".
+- **Template literals** [JS]: `` `${task} at ${x}, ${y}` `` builds a string with values in `${ }` slots.
+- **Comma operator gotcha** [JS]: ✘ `return a + 'at' + x, y;` returns only `y`. `tsc` reports "Left side of comma operator is unused and has no side effects".
