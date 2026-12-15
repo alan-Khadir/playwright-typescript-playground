@@ -1284,3 +1284,72 @@ async resetProgress(action: ResetAction): Promise<string> {
 - Test 1: `answerRiddle('illusion')`, then `unlockedContentHeading`, `bonusContentHeading` and `bonusContentImage` visible.
 - Test 2: unlock, check the panel is open, `resetProgress('accept')`, then the answer input is empty (`toHaveValue('')`) and `unlockedContentHeading` is hidden.
 - Test 3: unlock, check the panel is open, `const message = await resetProgress('dismiss')`, `expect(message).toBe(...)` (a plain string, already final, so `toBe` is right), then the answer is still "illusion" and the panel is still visible.
+
+## TaskBoardPage
+
+**File:** `tests/pages/TaskBoardPage.ts` (Week 4 Day 4). Spec: `tests/specs/task-board/task-board.spec.ts`.
+
+**What it does:** the Task Board, three columns of task cards. A card moves by dragging it onto another column, and the app saves the board in localStorage. Why we test it this way: [concepts: Task Board](concepts.md#task-board-drag-and-drop-and-saved-state-week-4-day-4).
+
+### Type and properties
+
+```ts
+export type TaskBoardColumn = 'To Learn' | 'In Progress' | 'Mastered';
+```
+
+- `TaskBoardColumn` [TS]: a union of the three column names, as their headings show them. `npm run typecheck` rejects a typo like `'In Progres'`.
+
+```ts
+this.heading = page.getByRole('heading', { name: 'Learning Task Board' });
+this.taskColumn = page.locator('.task-column');
+this.taskCard = this.taskColumn.locator('.task-card');
+```
+
+- `heading` [PW]: used by `home.spec.ts` to prove the Task Board link opened this page.
+- `taskColumn`, `taskCard` [PW]: CSS classes, because columns and cards have no role or label ([#27](https://github.com/alan-Khadir/playwright-typescript-playground/issues/27)). `private`: specs use the methods below instead.
+- `constructor(private readonly page: Page)` [TS]: keeps the tab, because `goto`, `moveTask` and `reload` use `this.page`.
+
+### Methods
+
+```ts
+async moveTask(taskName: string, column: TaskBoardColumn): Promise<void> {
+  await this.taskCard
+    .filter({ has: this.page.getByText(taskName, { exact: true }) })
+    .dragTo(
+      this.taskColumn.filter({
+        has: this.page.getByRole('heading', { name: column }),
+      }),
+      { targetPosition: { x: 10, y: 20 } },
+    );
+}
+```
+
+- `.filter({ has: getByText(taskName, { exact: true }) })` [PW]: the card that holds an element whose text is exactly the task name (the `<strong>` inside the card), not any card that merely contains the words.
+- `.dragTo(target, options)` [PW]: two arguments. First the column whose heading is `column` (`has:` checks the heading, not all the column's text). Second the options.
+- `{ targetPosition: { x: 10, y: 20 } }` [PW]: drop 10 px in and 20 px down from the column's top-left corner. Without it, Playwright scrolls to the column's middle after pressing the mouse, and a different card is dragged.
+
+```ts
+taskCardInColumn(taskName: string, column: TaskBoardColumn): Locator {
+  return this.taskColumn
+    .filter({ has: this.page.getByRole('heading', { name: column }) })
+    .locator('.task-card')
+    .filter({ has: this.page.getByText(taskName, { exact: true }) });
+}
+```
+
+- No `async`, returns `Locator` [TS]: it only builds the locator; the spec's `expect` does the searching.
+- Read it as a sentence: the column whose heading is `column`, then the cards inside it, then the one named `taskName`. It finds 0 elements when the card is in another column, which is what `toBeHidden()` checks.
+
+```ts
+async reload(): Promise<void> {
+  await this.page.reload();
+}
+```
+
+- `page.reload()` [PW]: reloads the page and waits for it to load, like the browser's refresh button.
+
+### The spec, in short
+
+- `goto()`, then Explore Deep Ocean is in To Learn (`toBeVisible`).
+- `moveTask('Explore Deep Ocean', 'In Progress')`, then it's no longer in To Learn (`toBeHidden`) and is in In Progress (`toBeVisible`).
+- `reload()`, then it's still in In Progress: the app saved it.
