@@ -1980,3 +1980,97 @@ console.log(await page.locator('#taskboard').ariaSnapshot()); // print the board
 - **Nested object types** [TS]: `type Position = { x: number; y: number }`, `type DropOptions = { targetPosition: Position }`. A type holds no values; the values come in the call: `{ targetPosition: { x: 10, y: 20 } }`. A missing `y` fails `npm run typecheck`: "Property 'y' is missing in type '{ x: number; }' but required in type 'Position'".
 - **Template literals** [JS]: `` `${task} at ${x}, ${y}` `` builds a string with values in `${ }` slots.
 - **Comma operator gotcha** [JS]: ✘ `return a + 'at' + x, y;` returns only `y`. `tsc` reports "Left side of comma operator is unused and has no side effects".
+
+## Ancient Civilizations: sorting a table (Week 5 Day 1)
+
+What we test: [walkthroughs: AncientCivilizationsPage](walkthroughs.md#ancientcivilizationspage). Also from the same day: the first unfamiliar-app drill.
+
+### Checking sort order
+
+- **What:** clicking a sortable column header re-orders the rows. A sort test must **fail when the rows are in the wrong order**, not just when a fact is missing.
+- **`aria-sort`** [HTML/ARIA]: an attribute on the header that says how the column is sorted: `none`, `ascending` or `descending`. A screen reader announces it, so it's part of what the user gets. Ours: `none` at load, `ascending` after one click, `descending` after a second click (`app.js` lines 234-235).
+- **How, with our app:** check `aria-sort`, then the Fact cells of each page against a list written in the spec, in order:
+
+```ts
+await expect(ancientCivilizationsPage.factColumnHeader).toHaveAttribute(
+  'aria-sort',
+  'ascending',
+);
+await expect(ancientCivilizationsPage.factCells).toHaveText([
+  /^Ancient Egyptians/,
+  /^Ancient Romans/,
+  /^The Aztec/,
+]);
+```
+
+- `toHaveText([...])` [PW] passes only when there are exactly 3 cells, each matching the pattern at the same position, **in that order**. It retries for 5 s. `^` means "the text starts with": each cell is cut to 80 characters + "...", so matching the start keeps the test readable.
+- **Why sort by Fact, not #:** the table already starts in # order, so a "# ascending" test would pass even if sorting did nothing.
+- **Why `sortByFact()` twice for Z to A, not a `sortZtoA()` method:** a click only flips the sort. A method that clicked twice would give A to Z if the table had already been sorted once. Two calls in the spec show what the user does, with no hidden assumption.
+- **Fail-first (temporary):** expecting the same three facts in a different order made the test fail after 14 retries. So the check tests the order, not just which facts are there.
+- **Recommended:** a hard-coded expected order whenever the test controls the data. Our facts come from `webapp/data/topics.json`, so the real order is known.
+- **Alternative: sort a copy of what the page shows and compare.** OK only for data you don't control (a shared server where rows change). Two weaknesses: it can't catch a wrong sort rule (it uses the same `localeCompare` as the app, `app.js` line 228), and an empty or half-read table "matches itself" unless you check the count first. If you need it, keep it in the spec and wait before each read:
+
+```ts
+// Dynamic sort check: for data the test doesn't control. Not used in our specs.
+await ancientCivilizationsPage.sortByFact();
+await expect(ancientCivilizationsPage.factColumnHeader).toHaveAttribute(
+  'aria-sort',
+  'ascending',
+);
+
+// Page 1: wait until rows exist, so an empty table fails here instead of passing later.
+await expect(ancientCivilizationsPage.factCells).not.toHaveCount(0);
+const shown = await ancientCivilizationsPage.factCells.allInnerTexts();
+
+// Page 2: wait for the page to change before reading, because allInnerTexts() doesn't wait.
+await ancientCivilizationsPage.nextPage();
+await expect(ancientCivilizationsPage.pageStatus).toHaveText('Page 2 of 2'); // pageStatus: a locator for "Page N of 2" (not in our page object)
+shown.push(...(await ancientCivilizationsPage.factCells.allInnerTexts()));
+
+// Compare with a sorted COPY (toSorted). sort() would sort `shown` itself, and the check would always pass.
+const sortedCopy = shown.toSorted((a, b) => a.localeCompare(b, 'en'));
+expect(shown).toEqual(sortedCopy);
+```
+
+- **Interview line:** "Where I control the data, I hard-code the expected order and check it with one web-first assertion, plus the aria-sort state. Where I don't, I sort a copy of what's shown, but I check the count first so an empty list can't pass, and I know it can't catch a wrong sort rule."
+- Docs: [toHaveText](https://playwright.dev/docs/api/class-locatorassertions#locator-assertions-to-have-text), [toHaveAttribute](https://playwright.dev/docs/api/class-locatorassertions#locator-assertions-to-have-attribute), [MDN: aria-sort](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-sort).
+
+### Table cells: roles plus one CSS step
+
+- **Table roles** [ARIA]: `table`, `row`, `columnheader` (a `<th>`), `cell` (a `<td>`). See them in the page snapshot of a failed test, or DevTools → Accessibility.
+- Playwright has no "cell in column X" locator: a cell has no name that links it to its header. So: `getByRole('row').locator('td:nth-child(2)')`. Rows by role, then the 2nd `<td>` inside **each** row. The header row has `<th>`, not `<td>`, so it adds nothing.
+- **CSS comma means "or":** ✘ `locator('table, tbody tr td:nth-child(2)')` matched the whole table **and** the cells, so the first "cell" was the table's full text. ✔ `getByRole('row').locator('td:nth-child(2)')`.
+- `{ name: 'Fact' }` without `exact: true` is a part match, so it also finds "Fact ▲" and "Fact ▼" once sorted.
+- The sortable headers are `<th>` elements with a click handler and no button or `tabindex`, so keyboard users can't sort: [#29](https://github.com/alan-Khadir/playwright-typescript-playground/issues/29).
+- Docs: [Locate by role](https://playwright.dev/docs/locators#locate-by-role), [MDN: :nth-child()](https://developer.mozilla.org/en-US/docs/Web/CSS/:nth-child).
+
+### `locator.all()` doesn't wait (Unfamiliar app #1)
+
+- **The drill:** a 30-minute test on practicesoftwaretesting.com (search for "pliers", every result is pliers). It passed, and it also passed when the search was changed to "hammer".
+- **Why:** `locator.all()` [PW] returns one locator per element that matches **right now**, without waiting. It ran straight after the click, before the results loaded, and returned `[]`. A `for...of` loop over `[]` runs its body 0 times, so no check ran and the test passed.
+- `allInnerTexts()`, `allTextContents()` and `count()` don't wait either.
+- ✘ `for (const product of await products.all()) { await expect(...).toContainText('pliers') }` with nothing before it.
+- ✔ Check the whole list with one web-first assertion: `toHaveText([...])` when the expected list is known, or "results are shown" then "none breaks the rule":
+
+```ts
+await expect(products.first()).toBeVisible(); // results loaded
+await expect(
+  products.getByRole('heading').filter({ hasNotText: /pliers/i }),
+).toHaveCount(0); // no name without "pliers"
+```
+
+- Filter the **headings**, not the cards: `hasNotText` on a card checks all of its text.
+- `.all()` is fine only after an assertion has proved the list is loaded, and when each item needs its own action.
+- **Lesson:** make every new test fail once before trusting it.
+- Docs: [locator.all()](https://playwright.dev/docs/api/class-locator#locator-all), [Filter by text](https://playwright.dev/docs/locators#filter-by-text).
+
+### TypeScript from these sessions
+
+- **Type inference** [TS]: TypeScript gives a variable the type of what you assign. `allInnerTexts()` returns `Promise<string[]>`; `await` unwraps it, so `const shown = await ...allInnerTexts()` is a `string[]`. Without `await`, `shown` is the promise, and `shown.push(...)` fails: "Property 'push' does not exist on type 'Promise<string[]>'". Write types yourself on parameters and return types; give an empty array a type (`const list: string[] = []`). [Handbook: Type inference](https://www.typescriptlang.org/docs/handbook/type-inference.html)
+- **Adding `async` to a method with a written return type** [TS]: ✘ `async taskCardInColumn(...): Locator` → `npm run typecheck` reports "The return type of an async function or method must be the global Promise<T> type". A method that only builds a locator gets no `async`.
+- **`[]` as a type** [TS]: the empty tuple, an array that must always be empty. ✘ `Promise<[]>` ✔ `Promise<string[]>`. A type describes every value a function could return, not just today's.
+- **`return` ends the whole function** [JS], wherever it is. In "all names contain X", return `false` inside the loop as soon as one fails, and `true` after the loop. ✘ an `else { return true; }` inside the loop answers after checking only the first item.
+- **`&&` stops early** [JS] (short-circuit): if the left side is `false`, the right side never runs. `texts.length === patterns.length && texts.every(...)` never reads `patterns[index]` past the end.
+- **`every((item, index) => ...)`** [JS]: calls the function once per item with its position, and returns `false` as soon as one fails. On `[]` it returns `true` (nothing failed), so it can't tell "all good" from "nothing there". [MDN: every](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/every)
+- **`regex.test(text)`** [JS]: `true` if the text matches. `/^Romans/.test('Ancient Romans...')` is `false`: `^` only matches at the start.
+- **`toSorted` vs `sort`** [JS]: `toSorted` returns a sorted copy; `sort` changes the original array. `a.localeCompare(b)` returns negative, 0 or positive to order each pair; `{ sensitivity: 'base' }` ignores case and accents. [MDN: toSorted](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toSorted)

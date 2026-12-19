@@ -1279,6 +1279,35 @@ npm run typecheck      # 3. tsc: no output = no type errors
 npm test               # 4. 31 passed (1 setup + 30 tests)
 ```
 
+## Step 24. Ancient Civilizations: sorting a table (Week 5 Day 1)
+
+**Where:** VS Code terminal, repo root `PS C:\git-personal\playwright-typescript-playground>`.
+
+```powershell
+git switch main                            # go to the main branch
+git pull                                   # bring down the latest main from GitHub
+git switch -c feat/ancient-civilizations   # create the branch AND switch to it
+```
+
+No new packages.
+
+| File                                               | What it is                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `tests/pages/topics/AncientCivilizationsPage.ts`   | new: `factColumnHeader`, `factCells`, `nextButton`, `goto()`, `sortByFact()`, `nextPage()` |
+| `tests/specs/topics/ancient-civilizations.spec.ts` | 2 tests: sorting by Fact A to Z and Z to A (`aria-sort` and row order on both pages)       |
+| `tests/fixtures/index.ts`                          | adds the `ancientCivilizationsPage` fixture                                                |
+
+Rules: `docs/architecture.md`, "Locators", "Assertions and waiting", "Page objects".
+
+**Check (fastest first):**
+
+```powershell
+npm run format:check   # 1. Prettier: "All matched files use Prettier code style!"
+npm run lint           # 2. ESLint: no output = no problems
+npm run typecheck      # 3. tsc: no output = no type errors
+npm test               # 4. 33 passed (1 setup + 32 tests)
+```
+
 ## Run, debug and report commands
 
 **Where:** VS Code terminal, in the repo root.
@@ -1485,3 +1514,4 @@ git log --oneline
 | `Error: No tests found.` when running one file by its path in PowerShell                                                                                                                        | Tab-complete gave backslashes (`.\tests\specs\...`); Playwright reads the path as a RegExp, so `\t` and `\s` become tab and space                                                                                     | Use forward slashes (`tests/specs/topics/cryptography-and-codes.spec.ts`) or part of the file name (`npx playwright test cryptography`). (Week 3 Day 5)                                                                                                                                                                                                                                                                            |
 | `npm warn Unknown cli config "--trace"` when running `npm test --trace=on`; the tests run without a trace                                                                                       | npm reads every flag after `npm test` itself; it doesn't know `--trace`, so Playwright never gets it                                                                                                                  | Put `--` before Playwright's flags: `npm test -- --trace on`. Check: the output shows `> playwright test --trace on`. Or call Playwright directly: `npx playwright test --trace on`. (Week 4 Day 1)                                                                                                                                                                                                                                |
 | `dragTo` moves the wrong item (the trace shows a different card in the target column)                                                                                                           | The target is taller than the window. After pressing the mouse, Playwright scrolls to the target's middle, so a different item is under the mouse when the drag starts                                                | Drop near the target's top: `dragTo(target, { targetPosition: { x: 10, y: 20 } })`. Check the item left its old place too. (Week 4 Day 4)                                                                                                                                                                                                                                                                                          |
+| A list check passes even when the page shows nothing (or the wrong items)                                                                                                                       | `locator.all()` (or `allInnerTexts()`, `count()`) ran before the list loaded and returned `[]`, so the loop over it ran 0 times                                                                                       | Check the whole list with one web-first assertion (`toHaveText([...])`), and make the test fail once to prove it can. (Week 4 Day 5)                                                                                                                                                                                                                                                                                               |

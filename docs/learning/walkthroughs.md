@@ -23,6 +23,8 @@ Contents:
 - [SpaceExplorationPage](#spaceexplorationpage) (`tests/pages/topics/SpaceExplorationPage.ts`, `tests/specs/topics/space-exploration.spec.ts`) (Week 4 Day 1)
 - [HumanBodyWondersPage](#humanbodywonderspage) (`tests/pages/topics/HumanBodyWondersPage.ts`, `tests/specs/topics/human-body-wonders.spec.ts`) (Week 4 Day 2)
 - [OpticalIllusionsPage](#opticalillusionspage) (`tests/pages/topics/OpticalIllusionsPage.ts`, `tests/specs/topics/optical-illusions.spec.ts`) (Week 4 Day 3)
+- [TaskBoardPage](#taskboardpage) (`tests/pages/TaskBoardPage.ts`, `tests/specs/task-board/task-board.spec.ts`) (Week 4 Day 4)
+- [AncientCivilizationsPage](#ancientcivilizationspage) (`tests/pages/topics/AncientCivilizationsPage.ts`, `tests/specs/topics/ancient-civilizations.spec.ts`) (Week 5 Day 1)
 
 ---
 
@@ -1353,3 +1355,60 @@ async reload(): Promise<void> {
 - `goto()`, then Explore Deep Ocean is in To Learn (`toBeVisible`).
 - `moveTask('Explore Deep Ocean', 'In Progress')`, then it's no longer in To Learn (`toBeHidden`) and is in In Progress (`toBeVisible`).
 - `reload()`, then it's still in In Progress: the app saved it.
+
+## AncientCivilizationsPage
+
+**File:** `tests/pages/topics/AncientCivilizationsPage.ts` (Week 5 Day 1). Spec: `tests/specs/topics/ancient-civilizations.spec.ts`.
+
+**What it does:** the Ancient Civilizations topic. Its widget is a table of 5 facts, 3 rows per page over 2 pages, sortable by the "#" and "Fact" columns. Why we test it this way: [concepts: Ancient Civilizations](concepts.md#ancient-civilizations-sorting-a-table-week-5-day-1).
+
+### Properties
+
+```ts
+this.layout = new TopicLayout(page);
+this.factColumnHeader = this.layout.widget.getByRole('columnheader', {
+  name: 'Fact',
+});
+this.factCells = this.layout.widget.getByRole('row').locator('td:nth-child(2)');
+this.nextButton = this.layout.widget.getByRole('button', { name: 'Next' });
+```
+
+- `layout` [OURS]: the shared topic layout; everything else is found inside `layout.widget`.
+- `factColumnHeader` [PW]: the Fact header (`<th>`, role `columnheader`). No `exact: true`, so the name is a part match: it still finds the header when it reads "Fact ▲" or "Fact ▼". The spec reads its `aria-sort`.
+- `factCells` [PW]: every row, then the 2nd `<td>` in each row = the fact text of each row on the current page. CSS for "2nd cell" because Playwright can't find a cell by its column. The header row has `<th>`, so it adds nothing.
+- `nextButton` [PW]: the pagination "Next" button, the only "Next" in the widget.
+- `constructor(private readonly page: Page)` [TS]: keeps the tab, because `goto()` uses `this.page`.
+
+### Methods
+
+```ts
+async goto(): Promise<void> {
+  await this.page.goto(
+    `/html/dashboard.html?topic=${encodeURIComponent('Ancient Civilizations')}`,
+  );
+}
+```
+
+- Opens the topic by URL, like every topic page object.
+
+```ts
+/** First click sorts A to Z; clicking again flips to Z to A. */
+async sortByFact(): Promise<void> {
+  await this.factColumnHeader.click();
+}
+```
+
+- Named after what the user does, not the result: the same click gives A to Z or Z to A depending on the state before it. Sorting does not reset the page number.
+
+```ts
+async nextPage(): Promise<void> {
+  await this.nextButton.click();
+}
+```
+
+- One click to page 2. There are always 2 pages, so no loop.
+
+### The spec, in short
+
+- A to Z: `goto()`, `sortByFact()` once, then `aria-sort` is `ascending`, page 1 is Ancient Egyptians, Ancient Romans, The Aztec (`toHaveText([...])`, in order), `nextPage()`, page 2 is The Indus, The Library.
+- Z to A: `sortByFact()` twice, then `aria-sort` is `descending`, page 1 is The Library, The Indus, The Aztec, page 2 is Ancient Romans, Ancient Egyptians.
