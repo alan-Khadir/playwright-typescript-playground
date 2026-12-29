@@ -2074,3 +2074,120 @@ await expect(
 - **`every((item, index) => ...)`** [JS]: calls the function once per item with its position, and returns `false` as soon as one fails. On `[]` it returns `true` (nothing failed), so it can't tell "all good" from "nothing there". [MDN: every](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/every)
 - **`regex.test(text)`** [JS]: `true` if the text matches. `/^Romans/.test('Ancient Romans...')` is `false`: `^` only matches at the start.
 - **`toSorted` vs `sort`** [JS]: `toSorted` returns a sorted copy; `sort` changes the original array. `a.localeCompare(b)` returns negative, 0 or positive to order each pair; `{ sensitivity: 'base' }` ignores case and accents. [MDN: toSorted](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/toSorted)
+
+## TypeScript type system (Extra, Part 1)
+
+Extra session, not in the plan: the type features interviewers ask about, and where our repo uses them.
+
+### What runs a `.ts` file
+
+- `node file.ts` [Node-npm] **strips** types. It deletes the type parts, runs what's left, and never checks them.
+- `npx playwright test` [PW] **converts** each `.ts` file to JavaScript before running it. Converting can write new code, so it also handles syntax Node can't strip (e.g. `enum`).
+- Only `tsc` **checks** types. In our repo that's `npm run typecheck` (`tsc --noEmit`: check, write no files).
+- Proof: an object missing a property still runs with `node`, and `toList<string>(42)` prints `[ 42 ]`. Only `npx tsc --noEmit` reports the mistake. That's why `typecheck` is one of our checks and runs in CI.
+- Docs: [Node: TypeScript](https://nodejs.org/api/typescript.html)
+
+### `type` vs `interface`
+
+- `type` and `interface` are two keywords that both give a name to an object's shape: `type AccountDetails = { fullName: string; ... }`.
+- The keyword only gives the name. What's to the right of `=` decides the kind: `{ }` with properties is an object type; values joined by `|` are a union.
+- Only `interface` merges: two `interface Topic` blocks with the same name join into one (declaration merging). Two `type Topic` → `npm run typecheck` reports "Duplicate identifier 'Topic'".
+- Only `type` can be a union: `type ResetAction = 'accept' | 'dismiss'`. An interface can only list properties (a property can still have a union type).
+- Extending: `interface B extends A { ... }` or `type B = A & { ... }` (`&` = has everything from both).
+- Our repo uses `type` for both kinds: objects (`AccountDetails`, `FactDetails`, `Fixtures`) and unions (`TaskBoardColumn`, `ResetAction`). One keyword, and nothing merges by accident. The handbook prefers `interface` until you need `type`; both are fine if a team stays consistent.
+- A type is not a value: `createAccount(AccountDetails)` → `npm run typecheck` reports "'AccountDetails' only refers to a type, but is being used as a value here." ✔ pass a real object: `createAccount({ fullName: 'Alan Test' })`.
+- C# trap: a TS interface is only a shape check, removed before the code runs. Any object with the right properties fits, with no `implements`. And an object needs no class: `{ fullName: 'Alan Test' }` is one.
+- **Interview line:** "Both name an object's shape. Only an interface merges, and only a type can be a union, so we use type throughout for one consistent style. Neither exists when the code runs."
+- Docs: [Handbook: type aliases vs interfaces](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html#differences-between-type-aliases-and-interfaces)
+
+### Literal unions, more
+
+- Basics: [Union types and literal unions](#union-types-and-literal-unions).
+- Inline (`action: 'accept' | 'dismiss'`) or named (`ResetAction`): name it once a spec passes the values. Ours are named and exported.
+- Union or `string`: a union is a fixed set (`TaskBoardColumn`: the 3 column headings). Use `string` when the content varies (a fact the user types).
+- Narrowing a parameter: [Type narrowing](#type-narrowing).
+- ✘ A catch-all `else` that treats "anything else" as the last value: add a 4th value and it silently lands there. ✔ Name every value and end with `throw`, or add `const unhandled: never = column;` so `npm run typecheck` fails when a new value isn't handled.
+- A `string` from JSON (e.g. `topics.json`) is just `string`. TypeScript can't know it's one of the union's values, so check it at runtime first (type guards, Part 2).
+- **Interview line:** "A literal union lists the exact allowed values, so a typo fails `typecheck` in seconds, not a test after a timeout. It's gone at runtime, so outside data still needs a runtime check."
+
+### Enums vs literal unions
+
+- `enum Transport { Rocket = 'rocket' }` [TS] becomes a real object when the code runs. A union disappears.
+- TypeScript usually checks a value by what it contains, so `'accept'` fits `ResetAction`. An enum is checked by its name: a `Transport` parameter rejects the string `'rocket'`, and only `Transport.Rocket` fits.
+- Not erasable: Node can't just delete it, so `node file.ts` stops the whole file with `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`. With the `erasableSyntaxOnly` option on (not in our tsconfig), `tsc` reports TS1294.
+- Still OK: in a codebase that already uses enums, or code only run through a converter (Playwright handles them).
+- Our choice: literal unions. When you also need the values as a list to loop over: `as const` (Week 10 Day 1).
+- **Interview line:** "I prefer literal unions to enums: same typo checking, nothing left at runtime, plain strings accepted, and Node can run the file directly. I'd use `as const` when I also need the values as a list."
+- Docs: [Handbook: enums](https://www.typescriptlang.org/docs/handbook/enums.html), [erasableSyntaxOnly](https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly)
+
+### Generics
+
+- A generic is a function, method, class, interface or type with a **type parameter**: a placeholder in `< >`. `function toList<T>(value: T): T[]`.
+- A **type argument** is the real type that fills it: `toList<string>('a')`. Where a generic is declared, `<T>` is a parameter; where it's used, `<string>` is an argument (same as values: [Variable, property, parameter, argument](#variable-property-parameter-argument)). Usually TypeScript works it out from the value (inference).
+- In our repo: `Promise<void>` on every async page-object method; `base.extend<Fixtures>` in `tests/fixtures/index.ts` (`Fixtures` is the type argument); `Partial<AccountDetails>` in `CreateAccountPage.createAccount`.
+- The type you pass in decides the type you get back: `toList('a')` returns `string[]`, `toList(42)` returns `number[]`. ✘ With `any` instead of `T`, the result is `any`, so a typo like `.toUpperCse()` isn't caught.
+- Not needed when a function only ever works with one type: write that type.
+- You can check a value at runtime, never `T`: it's removed before the code runs.
+- Every `async` function returns `Promise<T>`, with or without `await` inside it. So `await` goes where the result is used: ✘ `const texts = readCardTexts(page);` (a Promise, no `length`) ✔ `const texts = await readCardTexts(page);`.
+- C# trap: no `typeof(T)` or `new T()`; `T` doesn't exist at runtime.
+- **Interview line:** "A generic lets one function keep the exact type of what it's given, like `Promise<string[]>` or `test.extend<Fixtures>`. It's safer than `any` because the type you pass in is the type you get back, and it's all gone at runtime."
+- Docs: [Handbook: generics](https://www.typescriptlang.org/docs/handbook/2/generics.html)
+
+## TypeScript type system (Extra, Part 2)
+
+### Utility types: `Partial`, `Pick`, `Omit`, `Record`
+
+- A utility type [TS] builds a new type from a type you already have. You don't write the properties twice.
+- `Partial<AccountDetails>`: the same 5 properties, but each one may be missing.
+- `Pick<AccountDetails, 'email' | 'password'>`: only those 2 properties.
+- `Omit<AccountDetails, 'acceptTerms'>`: every property except that one.
+- `Record<Difficulty, number>`: an object with exactly the keys `Easy`, `Medium` and `Hard`, each holding a number. Leave one out and `npm run typecheck` reports: "Property 'Hard' is missing".
+- Where we use it: `createAccount(details: Partial<AccountDetails>)` in `CreateAccountPage.ts`. A validation test can leave a field empty on purpose.
+- And in `create-account.spec.ts`: `validAccount(overrides: Partial<AccountDetails> = {}): AccountDetails`. The test gives only the fields it wants to change. It gets back a full account.
+- Rule: a parameter can be loose (`Partial`), because callers give only what they need. A return type should be exact, because the caller relies on it.
+- ✘ Returning `Partial<AccountDetails>`: every field becomes `string | undefined`, and `signIn(account.email, ...)` fails the type check. ✔ Return the full `AccountDetails`.
+- Watch out: `Omit` doesn't check the key names. `Omit<AccountDetails, 'emial'>` removes nothing and reports nothing. `Pick` does check.
+- Don't stack them (`Partial<Omit<Pick<...>>>`). Give the type its own name instead.
+- Coming up: `Record` in Week 6 Day 1, `Pick` and `Omit` in Week 9 Day 4.
+- **Interview line:** "I build related types from one source type, so they can't drift apart. Our account builder takes `Partial<AccountDetails>` and returns a full `AccountDetails`."
+- Docs: [Handbook: utility types](https://www.typescriptlang.org/docs/handbook/utility-types.html)
+
+### Type guards
+
+- A type guard is a check inside an `if` that runs when the code runs. TypeScript reads the same check and narrows the type inside the `if`.
+- Types are deleted before the code runs. So a guard can never ask "is this a `TextWidget`?". It can only look at the value itself.
+- `typeof value === 'string'` [JS]: checks the kind of value (string, number, boolean...). Watch out: `typeof null` and `typeof []` are both `'object'`.
+- `value instanceof Date` [JS]: checks the object was made from that class. It only works with classes, never with our types.
+- `'text' in value` [JS]: checks the object has a property called `text`. The property name goes on the left, in quotes. The object goes on the right.
+  - ✘ `value in TextWidget`: `TextWidget` is a type, not an object.
+  - ✘ `'TextWidget' in value`: always false. The object has no property with that name.
+  - ✔ `'text' in value`: only a `TextWidget` has `text`.
+- A custom guard is your own function with the return type `value is Difficulty`. TypeScript believes it completely, so its body must be right.
+  - ✘ `if (value === 'Easy' || value === 'Medium' || 'Hard') { return true; }`: `'Hard'` on its own counts as true, so this returns `true` for any string, and nothing reports it.
+  - ✔ `return value === 'Easy' || value === 'Medium' || value === 'Hard';`
+- Where we use the same idea: `CreateAccountPage.ts`, `if (details.fullName !== undefined)`. Outside the `if`, the type is `string | undefined`. Inside, it's `string`, so `fill()` accepts it.
+- `const` vs `let`: `const a = 'Hard'` has the type `'Hard'`. `let b = 'Hard'` has the type `string`, because it could change later. Data from a JSON file is always the wide `string`, so it needs a guard.
+- C# trap: C# can check `value is TextWidget` while the code runs. TypeScript can't, because the type is gone.
+- Coming up: a custom guard for API replies in Week 7 Day 2, and `error instanceof Error` in Week 8.
+- **Interview line:** "Types are gone at runtime, so a guard checks the value: its `typeof`, its class or its properties. TypeScript then narrows the type from that check. A custom guard is trusted completely, so I keep its body simple."
+- Docs: [Handbook: narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html)
+
+### `unknown` vs `any`
+
+- Both types accept every value. The difference is what you can do next.
+- `any` switches type checking off. `const a: any = 'Space'; a.toFixed(2);` passes `npx tsc --noEmit`, then crashes in `node` with "TypeError: a.toFixed is not a function".
+- `unknown` means "not known yet". You can't use it until a guard proves what it is. `u.toUpperCase()` makes `npx tsc --noEmit` report "'u' is of type 'unknown'", before anything runs.
+- Use `unknown` for data from outside your code: a JSON file, an API reply, a `catch` error. Check it once, where it comes in.
+- `JSON.parse` and Playwright's `response.json()` return `any`. ✔ Write `const data: unknown = JSON.parse(text);` so you're forced to check it.
+- `JSON.parse('30')` gives the number 30. The quotes only hold the JSON text. `JSON.parse('"30"')` gives the string '30'.
+- `as Topic` only tells TypeScript the type. It checks nothing. A guard proves it.
+- Who stops `any` in our repo:
+  - an `any` you don't write (`function signIn(email) {}`): TypeScript's `strict` option, set in `tsconfig.json`
+  - an `any` you write (`const a: any`): ESLint only (`no-explicit-any`, in the rule set on `eslint.config.mjs` line 30)
+- Coming up: API replies in Week 7 Day 2, `catch` errors in Week 8.
+- **Interview line:** "Both accept anything, but `any` turns the checks off and lets mistakes reach runtime. `unknown` forces a guard first. I use `unknown` for outside data and ban `any` with strict mode and lint."
+- Docs: [Handbook: unknown](https://www.typescriptlang.org/docs/handbook/2/functions.html#unknown)
+
+### Also from this session
+
+- Top-level code [JS]: a file runs from top to bottom, so code can sit outside any function. Our specs' `test(...)` calls are top-level. A page-object file should only declare things, never do things.
